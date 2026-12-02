@@ -1,0 +1,3 @@
+// The app target's settings file. The runtime's link flags (JVM_LDFLAGS) come from the imported
+// runtime; scripts/import-runtime.sh writes them, with paths relative to $(PROJECT_DIR).
+#include? "Embedded/jvm.xcconfig"

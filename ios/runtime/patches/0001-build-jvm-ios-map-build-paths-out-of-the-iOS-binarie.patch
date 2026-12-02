@@ -1,0 +1,36 @@
+From 8fc5d5b79444f4901222bcb467c883d885c9e65b Mon Sep 17 00:00:00 2001
+From: ShinSaikou <350873239+ShinSaikou@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 07:29:54 +0000
+Subject: [PATCH] build(jvm-ios): map build paths out of the iOS binaries
+
+---
+ jvm-ios/build-openj9-ios.sh | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/jvm-ios/build-openj9-ios.sh b/jvm-ios/build-openj9-ios.sh
+index 86c71b8..74f796b 100755
+--- a/jvm-ios/build-openj9-ios.sh
++++ b/jvm-ios/build-openj9-ios.sh
+@@ -46,6 +46,10 @@ fi
+ SDK="$(xcrun --sdk "$PLATFORM" --show-sdk-path)"
+ 
+ # --- compiler wrappers ------------------------------------------------------------------------------
++# -ffile-prefix-map rewrites this folder to "jvm-ios" in __FILE__ (OpenJ9 tags its allocations with
++# __FILE__:__LINE__), other path macros and debug info, so the binaries never carry the build
++# machine's path (a home folder names its user). It covers the OpenJ9/OMR sources and the generated
++# files under work/.
+ T="$W/openj9-ios/$PLATFORM/bin"
+ mkdir -p "$T"
+ for tool in cc c++; do
+@@ -65,7 +69,7 @@ for a in "\$@"; do
+   esac
+   args+=("\$a")
+ done
+-exec "$real" -target $TRIPLE -isysroot "$SDK" "\${args[@]}"
++exec "$real" -target $TRIPLE -isysroot "$SDK" "-ffile-prefix-map=$HERE=jvm-ios" "\${args[@]}"
+ EOF
+   chmod +x "$T/$tool"
+ done
+-- 
+2.56.1
+

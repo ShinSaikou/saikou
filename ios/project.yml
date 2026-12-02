@@ -1,0 +1,174 @@
+# XcodeGen spec for Saikou on iPhone and iPad. `cd ios && xcodegen generate` writes Saikou.xcodeproj,
+# which is generated and never committed. The extension runtime must be imported first
+# (scripts/import-runtime.sh); see README.md.
+name: Saikou
+
+options:
+  bundleIdPrefix: com.shinsaikou
+  deploymentTarget:
+    iOS: "26.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    # No signing yet: simulator builds don't need it, and device builds are unsigned until the
+    # release job (sideloading signs the .ipa).
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGN_IDENTITY: ""
+    # The runtime is built for arm64 only (devices and Apple silicon simulators).
+    "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+    # The shim's module map, for Swift.
+    SWIFT_INCLUDE_PATHS: $(PROJECT_DIR)/SaikouJVM/include
+    # The VM is linked with -force_load, and parts of it are found at run time by name in the
+    # executable, so nothing may be dead-stripped.
+    DEAD_CODE_STRIPPING: "NO"
+    ENABLE_USER_SCRIPT_SANDBOXING: "YES"
+    CLANG_ENABLE_MODULES: "YES"
+    GCC_C_LANGUAGE_STANDARD: gnu17
+  configs:
+    Release:
+      # Build paths never reach the binary: sources are mapped to ".", and there is no debug info
+      # (it would name every object file's path). -Wl,-S also keeps the linker from writing a
+      # debug map: the runtime's libopenj9.a carries one that names its build folder.
+      OTHER_CFLAGS: $(inherited) -ffile-prefix-map=$(SRCROOT)=.
+      OTHER_SWIFT_FLAGS: $(inherited) -file-prefix-map $(SRCROOT)=.
+      OTHER_LDFLAGS: $(inherited) -Wl,-S
+      GCC_GENERATE_DEBUGGING_SYMBOLS: "NO"
+      DEBUG_INFORMATION_FORMAT: dwarf
+      SWIFT_COMPILATION_MODE: wholemodule
+      SWIFT_OPTIMIZATION_LEVEL: -O
+      STRIP_STYLE: non-global
+
+targets:
+  # The JNI shim (C): boots the VM and bridges the host's natives.
+  SaikouJVM:
+    type: library.static
+    platform: iOS
+    sources:
+      - path: SaikouJVM
+        excludes:
+          - include/module.modulemap
+    settings:
+      base:
+        PRODUCT_NAME: SaikouJVM
+        HEADER_SEARCH_PATHS: $(PROJECT_DIR)/Embedded/include $(PROJECT_DIR)/SaikouJVM/include
+        # Builds first, so it is the one that reports a missing runtime.
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+    preBuildScripts:
+      - name: Check the imported runtime
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ ! -f "$PROJECT_DIR/Embedded/jvm.xcconfig" ] || [ ! -f "$PROJECT_DIR/Embedded/include/jni.h" ]; then
+            echo "error: The extension runtime is missing. Run ios/scripts/import-runtime.sh first."
+            exit 1
+          fi
+
+  # The Swift API over the runtime: start, calls, events and extension HTTP.
+  SaikouRuntime:
+    type: framework.static
+    platform: iOS
+    sources:
+      - path: SaikouRuntime
+    dependencies:
+      - target: SaikouJVM
+        link: false
+    settings:
+      base:
+        PRODUCT_NAME: SaikouRuntime
+        PRODUCT_BUNDLE_IDENTIFIER: com.shinsaikou.runtime
+        GENERATE_INFOPLIST_FILE: "YES"
+        DEFINES_MODULE: "YES"
+        SKIP_INSTALL: "YES"
+
+  Saikou:
+    type: application
+    platform: iOS
+    configFiles:
+      Debug: Saikou.xcconfig
+      Release: Saikou.xcconfig
+    sources:
+      - path: Saikou
+        excludes:
+          - Info.plist
+      # Runtime/: jre/, oneechan-host.jar and licenses/, as a folder reference.
+      - path: Embedded/Runtime
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: SaikouRuntime
+        embed: false
+      - target: SaikouJVM
+    preBuildScripts:
+      - name: Check the imported runtime
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ ! -f "$PROJECT_DIR/Embedded/jvm.xcconfig" ] || [ ! -d "$PROJECT_DIR/Embedded/Runtime/jre" ]; then
+            echo "error: The extension runtime is missing. Run ios/scripts/import-runtime.sh first."
+            exit 1
+          fi
+    settings:
+      base:
+        PRODUCT_NAME: Saikou
+        PRODUCT_BUNDLE_IDENTIFIER: com.shinsaikou
+        MARKETING_VERSION: 0.0.1
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_FILE: Saikou/Info.plist
+        GENERATE_INFOPLIST_FILE: "YES"
+        INFOPLIST_KEY_CFBundleDisplayName: Saikou
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.books
+        INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
+        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: "YES"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        OTHER_LDFLAGS: $(inherited) $(JVM_LDFLAGS)
+        # OpenJ9 finds itself only inside the main executable (an MH_EXECUTE image); Xcode's debug
+        # dylib would move all of the app's code, the VM included, into Saikou.debug.dylib.
+        ENABLE_DEBUG_DYLIB: "NO"
+        SWIFT_EMIT_LOC_STRINGS: "YES"
+        LOCALIZATION_PREFERS_STRING_CATALOGS: "YES"
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+
+  # Unit tests, hosted by the app so that the bundle has the runtime. They link nothing of their
+  # own: the runtime's code and state are the app's (one VM per process).
+  SaikouTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: SaikouTests
+    dependencies:
+      - target: Saikou
+      - target: SaikouRuntime
+        link: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.shinsaikou.tests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Saikou.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Saikou
+        BUNDLE_LOADER: $(TEST_HOST)
+
+schemes:
+  Saikou:
+    build:
+      targets:
+        Saikou: all
+        SaikouTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - SaikouTests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release

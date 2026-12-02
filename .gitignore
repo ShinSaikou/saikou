@@ -14,3 +14,9 @@ captures/
 .DS_Store
 tools/out/
 __pycache__/
+# iOS app (ios/): the imported runtime, the generated Xcode project and build output
+ios/Embedded/
+ios/*.xcodeproj
+ios/build/
+xcuserdata/
+DerivedData/
