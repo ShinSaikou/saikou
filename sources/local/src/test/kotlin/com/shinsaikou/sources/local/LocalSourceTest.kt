@@ -5,6 +5,8 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import com.hippo.unifile.UniFile
 import com.shinsaikou.core.metadata.comicinfo.ComicInfoXml
+import com.shinsaikou.core.metadata.comicinfo.decode
+import com.shinsaikou.core.metadata.comicinfo.encode
 import com.shinsaikou.domain.preferences.StoragePreferences
 import com.shinsaikou.domain.storage.StorageLocation
 import com.shinsaikou.i18n.R

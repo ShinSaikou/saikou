@@ -3,6 +3,8 @@ package com.shinsaikou.sources.local
 import android.content.Context
 import com.hippo.unifile.UniFile
 import com.shinsaikou.core.metadata.comicinfo.ComicInfoXml
+import com.shinsaikou.core.metadata.comicinfo.decode
+import com.shinsaikou.core.metadata.comicinfo.encode
 import com.shinsaikou.i18n.R
 import com.shinsaikou.image.ImageUtil
 import com.shinsaikou.source.CatalogueSource

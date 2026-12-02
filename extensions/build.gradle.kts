@@ -28,7 +28,7 @@ dependencies {
     implementation(libs.bundles.serialization)
     // Upstream registers an XML instance for extensions, so InjektBootstrap builds one. :core:metadata
     // exposes xmlutil as api, but the module graph keeps that module out of this one.
-    implementation(libs.xmlutil.core)
+    implementation(libs.xmlutil.core.android)
     implementation(libs.xmlutil.serialization)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.logcat)

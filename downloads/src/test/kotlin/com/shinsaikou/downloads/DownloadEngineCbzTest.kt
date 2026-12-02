@@ -1,6 +1,7 @@
 package com.shinsaikou.downloads
 
 import com.shinsaikou.core.metadata.comicinfo.ComicInfoXml
+import com.shinsaikou.core.metadata.comicinfo.decode
 import com.shinsaikou.data.DatabaseTransactionRunner
 import com.shinsaikou.domain.download.model.DownloadManifestEntry
 import com.shinsaikou.domain.download.model.DownloadState

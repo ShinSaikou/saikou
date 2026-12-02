@@ -11,7 +11,8 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinJvmCompilerOptions
 import saikou.gradle.extensions.android
 import saikou.gradle.extensions.libs
 
-private val baseOptIns = listOf(
+/** The opt-ins every module compiles with, Android-only and multiplatform alike. */
+internal val baseOptIns = listOf(
     "kotlin.time.ExperimentalTime",
     "kotlin.uuid.ExperimentalUuidApi",
     "kotlinx.coroutines.ExperimentalCoroutinesApi",
@@ -33,8 +34,13 @@ fun Project.configureKotlin() {
         if (this is KotlinJvmCompilerOptions) {
             jvmTarget.set(JvmTarget.fromTarget(javaVersion))
         }
-        freeCompilerArgs.addAll(baseOptIns.map { "-opt-in=$it" })
+        addBaseOptIns()
     }
+}
+
+/** Adds [baseOptIns]; `saikou.kmp.library` calls it for every target of a multiplatform module. */
+internal fun KotlinCommonCompilerOptions.addBaseOptIns() {
+    freeCompilerArgs.addAll(baseOptIns.map { "-opt-in=$it" })
 }
 
 fun Project.kotlinCompilerOptions(block: KotlinCommonCompilerOptions.() -> Unit) {

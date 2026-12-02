@@ -2,11 +2,11 @@ package com.shinsaikou.core.metadata.comicinfo
 
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
-import org.junit.jupiter.api.Test
 import tachiyomi.core.metadata.comicinfo.ComicInfo
 import tachiyomi.core.metadata.comicinfo.ComicInfoPublishingStatus
-import java.io.ByteArrayOutputStream
+import kotlin.test.Test
 
+/** The XML logic through the string API, on every platform. */
 class ComicInfoXmlTest {
 
     private val comicInfoXml = ComicInfoXml()
@@ -15,7 +15,7 @@ class ComicInfoXmlTest {
     fun `a fully populated ComicInfo survives a round trip`() {
         val encoded = encode(FULL)
 
-        comicInfoXml.decode(encoded.byteInputStream()) shouldBe FULL
+        comicInfoXml.decodeFromString(encoded) shouldBe FULL
     }
 
     @Test
@@ -75,7 +75,7 @@ class ComicInfoXmlTest {
         val encoded = encode(sparse)
 
         encoded shouldContain "<Series>A Series</Series>"
-        comicInfoXml.decode(encoded.byteInputStream()) shouldBe sparse
+        comicInfoXml.decodeFromString(encoded) shouldBe sparse
     }
 
     @Test
@@ -91,7 +91,7 @@ class ComicInfoXmlTest {
             </ComicInfo>
         """.trimIndent()
 
-        val info = comicInfoXml.decode(document.byteInputStream())
+        val info = comicInfoXml.decodeFromString(document)
 
         info.series?.value shouldBe "A Series"
         info.title shouldBe null
@@ -107,8 +107,7 @@ class ComicInfoXmlTest {
         ComicInfoPublishingStatus.toStatusCode(null) shouldBe 0
     }
 
-    private fun encode(info: ComicInfo): String =
-        ByteArrayOutputStream().also { comicInfoXml.encode(info, it) }.toString(Charsets.UTF_8.name())
+    private fun encode(info: ComicInfo): String = comicInfoXml.encodeToString(info)
 
     private companion object {
         val FULL = ComicInfo(

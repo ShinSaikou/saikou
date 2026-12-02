@@ -57,7 +57,11 @@ tasks.register("checkModuleGraph") {
                 problems += "${p.path}: not listed in the module graph"
                 return@forEach
             }
-            listOf("api", "implementation").mapNotNull { p.configurations.findByName(it) }.forEach { c ->
+            // A multiplatform module has no plain api or implementation; each source set has its own
+            // (commonMainApi, androidMainImplementation, iosMainApi, ...). No Android module has one.
+            p.configurations.filter {
+                it.name == "api" || it.name == "implementation" || it.name.endsWith("MainApi") || it.name.endsWith("MainImplementation")
+            }.forEach { c ->
                 c.dependencies.forEach { d ->
                     when (d) {
                         is ProjectDependency ->

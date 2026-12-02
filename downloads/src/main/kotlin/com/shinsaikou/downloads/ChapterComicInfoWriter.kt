@@ -2,6 +2,7 @@ package com.shinsaikou.downloads
 
 import com.shinsaikou.core.common.coroutines.Dispatchers
 import com.shinsaikou.core.metadata.comicinfo.ComicInfoXml
+import com.shinsaikou.core.metadata.comicinfo.encode
 import com.shinsaikou.domain.source.toChapterInfo
 import com.shinsaikou.source.Source
 import dev.zacsweers.metro.AppScope

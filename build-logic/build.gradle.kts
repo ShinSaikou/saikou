@@ -67,5 +67,9 @@ gradlePlugin {
             id = "saikou.compose"
             implementationClass = "SaikouComposePlugin"
         }
+        register("saikou-kmp-library") {
+            id = "saikou.kmp.library"
+            implementationClass = "SaikouKmpLibraryPlugin"
+        }
     }
 }
