@@ -18,8 +18,31 @@ import UIKit
     }
 }
 
+/// What becomes of a page that is wider than high.
+enum WidePages: Equatable {
+    case whole
+    case turned(left: Bool)
+    /// Two pages, the left half read first or last.
+    case halves(leftFirst: Bool)
+    /// One page, its halves one above the other.
+    case stacked(leftFirst: Bool)
+
+    /// How large a page of `size` is then.
+    func size(of page: CGSize) -> CGSize {
+        guard page.width > page.height else { return page }
+        let half = (page.width / 2).rounded(.down)
+        return switch self {
+        case .whole: page
+        case .turned: CGSize(width: page.height, height: page.width)
+        case .halves: CGSize(width: half, height: page.height)
+        case .stacked: CGSize(width: half, height: page.height * 2)
+        }
+    }
+}
+
 /// What is done to a page between its file and the screen.
 struct PageLook: Equatable {
+    var wide = WidePages.whole
     var crop = false
     var gray = false
     var inverted = false
@@ -37,6 +60,8 @@ struct PageMargins: Equatable {
 @MainActor @Observable final class PageSlot {
     @ObservationIgnored fileprivate(set) var page: ReaderPage
     fileprivate(set) var image: PageImage?
+    /// The page's own size, before anything is done to it.
+    @ObservationIgnored fileprivate(set) var original: CGSize?
     /// In pixels. Kept once known, so the strip's layout holds after the image is let go.
     fileprivate(set) var size: CGSize?
     fileprivate(set) var margins: PageMargins?
@@ -58,6 +83,7 @@ struct PageMargins: Equatable {
             guard look != oldValue else { return }
             for task in running.values { task.cancel() }
             for slot in slots.values where slot.image != nil { slot.image = nil }
+            if look.wide != oldValue.wide { for slot in slots.values { slot.size = slot.original.map(look.wide.size) } }
             pump()
         }
     }
@@ -86,10 +112,14 @@ struct PageMargins: Equatable {
         return slot
     }
 
+    /// Whether a page is wider than high, once its size is known.
+    func isWide(_ page: ReaderPage) -> Bool? { slots[page.key]?.original.map { $0.width > $0.height } }
+
     /// `pages` in reading order, of which those in `visible` are on screen. An empty range stands
-    /// between two pages, on a chapter's card.
-    func focus(_ pages: [ReaderPage], visible: Range<Int>, window: PreloadPolicy.Window) {
-        let (ahead, behind, fetch) = (Int(window.decodeAhead), Int(window.decodeBehind), Int(window.fetchAhead))
+    /// between two pages, on a chapter's card. `step` is how many pages a turn brings.
+    func focus(_ pages: [ReaderPage], visible: Range<Int>, window: PreloadPolicy.Window, step turn: Int = 1) {
+        let ahead = max(turn, Int(window.decodeAhead)), behind = window.decodeBehind > 0 ? max(turn, Int(window.decodeBehind)) : 0
+        let fetch = Int(window.fetchAhead)
         let end = visible.upperBound
         var order = Array(visible)
         for step in 0..<max(ahead, behind) {
@@ -128,15 +158,16 @@ struct PageMargins: Equatable {
     }
 
     private func start(_ job: Job, key: ReaderItem.Key) {
-        guard case .page(let chapter, let index) = key, let (content, folder) = content(chapter) else { return }
+        guard case .page(let chapter, let index, let half) = key, let (content, folder) = content(chapter) else { return }
         let slot = job.slot
         let look = look
         running[key] = Task {
             do {
                 if job.decode {
                     let original = try await Artwork.shared.page(content, key: folder, index: index)
-                    let (image, margins) = await Artwork.shared.apply(look, to: original)
+                    let (image, margins) = await Artwork.shared.apply(look, second: half, to: original)
                     try Task.checkCancellation()
+                    slot.original = CGSize(width: original.width, height: original.height)
                     let size = CGSize(width: image.width, height: image.height)
                     let changed = slot.size != size
                     slot.size = size
@@ -148,7 +179,8 @@ struct PageMargins: Equatable {
                     let size = try await Artwork.shared.fetch(content, key: folder, index: index)
                     try Task.checkCancellation()
                     if slot.size == nil, let size {
-                        slot.size = size
+                        slot.original = size
+                        slot.size = look.wide.size(of: size)
                         resized()
                     }
                 }

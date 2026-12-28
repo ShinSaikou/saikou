@@ -35,8 +35,10 @@ struct ReaderScreen: View {
 
     private var settings: ReaderSettings {
         let title = library.listings[item.id] ?? item
-        return stored.settings(mode: title.readingMode ?? stored.mode, rotation: title.rotation ?? stored.rotation, night: scheme == .dark)
+        return stored.settings(item.id, mode: title.readingMode ?? stored.mode, rotation: title.rotation ?? stored.rotation, night: scheme == .dark)
     }
+    /// The chapter buttons and the page slider stand at the side of the screen.
+    private var side: Bool { stored.side[settings.mode] }
     private var bars: Bool { model.state.menuVisible || model.failure != nil || (!model.ready && waited) }
 
     var body: some View {
@@ -49,23 +51,28 @@ struct ReaderScreen: View {
             } else {
                 Group {
                     ReaderCanvas(viewer: model.viewer) { if zonesShown { zonesShown = false } }
+                        .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { model.landscape = $0 }
                     if zonesShown { TapMap(settings: settings).transition(.opacity) }
                 }.ignoresSafeArea(edges: settings.fullscreen ? .all : [])
                 if !model.ready { ProgressView().controlSize(.large).tint(ink) }
             }
             if model.ready, !model.state.menuVisible, stored.number {
-                PageNumber(page: model.page + 1, count: model.pageCount).frame(maxHeight: .infinity, alignment: .bottom)
+                PageNumber(page: model.page + 1, last: model.lastPage + 1, count: model.pageCount).frame(maxHeight: .infinity, alignment: .bottom)
             }
             PageFilter(stored: stored)
             VStack(spacing: 0) {
                 if bars { header.transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity)) }
-                Spacer()
+                ZStack {
+                    if model.ready, bars, side {
+                        sideBar.transition(reduceMotion ? .opacity : .move(edge: stored.sideLeft ? .leading : .trailing).combined(with: .opacity))
+                    }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 if model.ready, bars { footer.transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)) }
             }
             .foregroundStyle(colors.ink)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: bars)
             if model.state.dialog is ReaderDialogLoading { loading }
-            if let toast = model.toast { ToastText(text: toast) }
+            if let toast = model.toast { ToastText(text: toast, bottom: side ? 74 : 130) }
         }
         .background { keys }
         .animation(.easeInOut(duration: 0.3), value: zonesShown)
@@ -158,7 +165,7 @@ struct ReaderScreen: View {
             }
         }
         .buttonStyle(.plain).labelStyle(BarIconStyle()).padding(.horizontal, 4)
-        .frame(minHeight: 62).background(chrome.ignoresSafeArea(edges: .top))
+        .frame(minHeight: 62).background(chrome.ignoresSafeArea(edges: [.top, .horizontal]))
     }
 
     private var footer: some View {
@@ -166,16 +173,15 @@ struct ReaderScreen: View {
         // Right to left, the next chapter is on the left.
         let reverse = mode == .rightToLeft
         return VStack(spacing: 8) {
-            HStack(spacing: 5) {
-                chapterButton(left: true, forward: reverse)
-                if model.pageCount > 1 {
-                    PageScrubber(count: model.pageCount, position: model.page, reverse: reverse,
-                                 drag: { model.send(ReaderEventSliderMoved(index: Int32($0))) },
-                                 release: { model.send(ReaderEventSliderReleased(index: Int32($0))) })
-                        .padding(.horizontal, 16).frame(height: 48).background(chrome, in: Capsule())
-                } else { Spacer() }
-                chapterButton(left: false, forward: !reverse)
-            }.padding(.horizontal, 8)
+            if !side {
+                HStack(spacing: 5) {
+                    chapterButton(left: true, forward: reverse)
+                    if model.pageCount > 1 {
+                        scrubber(reverse: reverse).padding(.horizontal, 16).frame(height: 48).background(chrome, in: Capsule())
+                    } else { Spacer() }
+                    chapterButton(left: false, forward: !reverse)
+                }.padding(.horizontal, 8)
+            }
             HStack(spacing: 0) {
                 if model.note(library) != nil {
                     action("This page has a note", Image(.editNote)) { model.send(ReaderEventEditCurrentNote.shared) }
@@ -186,9 +192,33 @@ struct ReaderScreen: View {
                     if mode.isStrip { stored.stripCrop.toggle() } else { stored.crop.toggle() }
                     model.tell(settings.crop ? "On" : "Off")
                 }.accessibilityValue(settings.crop ? "On" : "Off")
+                if model.two { action("Shift pages", Image(.swapHoriz)) { stored.shift(item.id) } }
                 action("Reader settings", Image(.settings)) { show(ReaderDialogSettings.shared) }
-            }.padding(.horizontal, 8).frame(height: 54).background(chrome.ignoresSafeArea(edges: .bottom))
+            }.padding(.horizontal, 8).frame(height: 54).background(chrome.ignoresSafeArea(edges: [.bottom, .horizontal]))
         }.buttonStyle(.plain)
+    }
+
+    /// The previous chapter is on top, whichever way the pages are read.
+    private var sideBar: some View {
+        GeometryReader { area in
+            VStack(spacing: 5) {
+                chapterButton(left: true, forward: false, upright: true)
+                if model.pageCount > 1 {
+                    scrubber(vertical: true).padding(.vertical, 16).frame(width: 48).background(chrome, in: Capsule())
+                } else { Spacer() }
+                chapterButton(left: false, forward: true, upright: true)
+            }
+            .buttonStyle(.plain).padding(.vertical, UIDevice.current.userInterfaceIdiom == .pad ? 24 : 8)
+            // On a phone held sideways the share alone would leave no track to drag on.
+            .frame(height: max(area.size.height * CGFloat(stored.sideHeight) / 100, min(area.size.height, 300)))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: stored.sideLeft ? .bottomLeading : .bottomTrailing)
+        }.padding(.horizontal, 8)
+    }
+
+    private func scrubber(reverse: Bool = false, vertical: Bool = false) -> some View {
+        PageScrubber(count: model.pageCount, position: model.page, reverse: reverse, vertical: vertical,
+                     drag: { model.send(ReaderEventSliderMoved(index: Int32($0))) },
+                     release: { model.send(ReaderEventSliderReleased(index: Int32($0))) })
     }
 
     private func action(_ name: String, _ icon: Image, _ act: @escaping () -> Void) -> some View {
@@ -197,12 +227,12 @@ struct ReaderScreen: View {
         }.accessibilityLabel(name)
     }
 
-    private func chapterButton(left: Bool, forward: Bool) -> some View {
+    private func chapterButton(left: Bool, forward: Bool, upright: Bool = false) -> some View {
         let enabled = forward ? model.hasNext : model.hasPrevious
         return Button {
             model.send(forward ? ReaderEventNextChapter.shared : ReaderEventPreviousChapter.shared)
         } label: {
-            Image(left ? .skipPrevious : .skipNext).opacity(enabled ? 1 : 0.34)
+            Image(left ? .skipPrevious : .skipNext).rotationEffect(.degrees(upright ? 90 : 0)).opacity(enabled ? 1 : 0.34)
                 .frame(width: 44, height: 44).background(chrome, in: Circle())
         }
         .disabled(!enabled).accessibilityLabel(forward ? "Next chapter" : "Previous chapter")
@@ -312,28 +342,33 @@ private struct ReaderCanvas: UIViewRepresentable {
 /// The page number, dark around the edges so it can be read on any page.
 private struct PageNumber: View {
     let page: Int
+    /// The later one while two pages show.
+    let last: Int
     let count: Int
 
     var body: some View {
-        let text = Text("\(page) / \(count)").font(.caption.bold().monospacedDigit()).kerning(1)
+        let two = last > page
+        let text = Text(two ? "\(page)-\(last) / \(count)" : "\(page) / \(count)").font(.caption.bold().monospacedDigit()).kerning(1)
         ZStack {
             ForEach(0..<8) { i in
                 let angle = Double(i) * .pi / 4
                 text.foregroundStyle(Color(white: 45 / 255)).offset(x: cos(angle), y: sin(angle))
             }
             text.foregroundStyle(Color(white: 235 / 255))
-        }.allowsHitTesting(false).accessibilityElement(children: .ignore).accessibilityLabel("Page \(page) of \(count)")
+        }.allowsHitTesting(false).accessibilityElement(children: .ignore).accessibilityLabel(two ? "Pages \(page) and \(last) of \(count)" : "Page \(page) of \(count)")
     }
 }
 
 /// A word at the bottom, gone after a moment.
 private struct ToastText: View {
     let text: String
+    /// What the bars at the bottom take.
+    let bottom: CGFloat
 
     var body: some View {
         Text(text).font(.subheadline).foregroundStyle(.white).padding(.horizontal, 20).padding(.vertical, 12)
             .background(Color(white: 0.2).opacity(0.95), in: Capsule())
-            .padding(.bottom, 130).frame(maxHeight: .infinity, alignment: .bottom)
+            .padding(.bottom, bottom).frame(maxHeight: .infinity, alignment: .bottom)
             .transition(.opacity).allowsHitTesting(false)
     }
 }
@@ -403,44 +438,25 @@ private struct PageScrubber: View {
     let count: Int
     let position: Int
     let reverse: Bool
+    /// The first page is on top.
+    let vertical: Bool
     let drag: (Int) -> Void
     let release: (Int) -> Void
     @Environment(\.palette) private var colors
 
-    private func page(at x: CGFloat, width: CGFloat) -> Int {
-        let fraction = min(1, max(0, x / width))
+    private func page(at point: CGPoint, length: CGFloat) -> Int {
+        let fraction = min(1, max(0, (vertical ? point.y : point.x) / length))
         return Int(((reverse ? 1 - fraction : fraction) * CGFloat(count - 1)).rounded())
     }
 
     var body: some View {
         // Both numbers stay as wide as the larger one, so the track doesn't move.
-        let current = Text(String(count)).hidden().overlay(alignment: reverse ? .leading : .trailing) { Text(String(position + 1)).fixedSize() }
-        HStack(spacing: 10) {
+        let current = Text(String(count)).hidden()
+            .overlay(alignment: vertical ? .center : reverse ? .leading : .trailing) { Text(String(position + 1)).fixedSize() }
+        let layout = vertical ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        layout {
             if reverse { Text(String(count)) } else { current }
-            GeometryReader { geo in
-                let width = max(geo.size.width, 1)
-                let offset = width * CGFloat(position) / CGFloat(max(count - 1, 1))
-                ZStack(alignment: .leading) {
-                    Capsule().fill(colors.container).frame(height: 16)
-                    Capsule().fill(colors.accent).frame(width: offset, height: 16)
-                    if count > 1 && count < 55 {
-                        ForEach(0..<count, id: \.self) { i in
-                            Circle().fill(i < position ? colors.onAccent : colors.accent)
-                                .frame(width: 3, height: 3)
-                                .offset(x: (width - 10) * CGFloat(i) / CGFloat(count - 1) + 3)
-                        }
-                    }
-                    Capsule().fill(colors.accent).frame(width: 4, height: 38)
-                        .overlay { Capsule().stroke(colors.bar, lineWidth: 2) }
-                        .offset(x: offset - 2)
-                }
-                .frame(width: width, height: geo.size.height, alignment: .leading)
-                .scaleEffect(x: reverse ? -1 : 1)
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0)
-                    .onChanged { drag(page(at: $0.location.x, width: width)) }
-                    .onEnded { release(page(at: $0.location.x, width: width)) })
-            }
+            track
             if reverse { current } else { Text(String(count)) }
         }
         .font(.body.monospacedDigit())
@@ -450,5 +466,36 @@ private struct PageScrubber: View {
         .accessibilityAdjustableAction { direction in
             release(min(count - 1, max(0, position + (direction == .increment ? 1 : -1))))
         }
+    }
+
+    private var track: some View {
+        GeometryReader { geo in
+            let length = max(vertical ? geo.size.height : geo.size.width, 1)
+            let place = length * CGFloat(position) / CGFloat(max(count - 1, 1))
+            ZStack(alignment: vertical ? .top : .leading) {
+                along(Capsule().fill(colors.container), length, 16)
+                along(Capsule().fill(colors.accent), place, 16)
+                if count > 1 && count < 55 {
+                    ForEach(0..<count, id: \.self) { i in
+                        let dot = (length - 10) * CGFloat(i) / CGFloat(count - 1) + 3
+                        Circle().fill(i < position ? colors.onAccent : colors.accent).frame(width: 3, height: 3)
+                            .offset(x: vertical ? 0 : dot, y: vertical ? dot : 0)
+                    }
+                }
+                along(Capsule().fill(colors.accent), 4, 38)
+                    .overlay { Capsule().stroke(colors.bar, lineWidth: 2) }
+                    .offset(x: vertical ? 0 : place - 2, y: vertical ? place - 2 : 0)
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: vertical ? .top : .leading)
+            .scaleEffect(x: reverse ? -1 : 1)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { drag(page(at: $0.location, length: length)) }
+                .onEnded { release(page(at: $0.location, length: length)) })
+        }
+    }
+
+    private func along(_ part: some View, _ length: CGFloat, _ thickness: CGFloat) -> some View {
+        part.frame(width: vertical ? thickness : length, height: vertical ? length : thickness)
     }
 }

@@ -410,6 +410,10 @@ enum AndroidSettings {
 
     private static let inversions: KeyValuePairs = ["NONE": "none", "HORIZONTAL": "horizontal", "VERTICAL": "vertical", "BOTH": "both"]
 
+    private static let modes: KeyValuePairs<String, ReadingMode> = [
+        "LEFT_TO_RIGHT": .leftToRight, "RIGHT_TO_LEFT": .rightToLeft, "VERTICAL": .vertical, "WEBTOON": .strip, "CONTINUOUS_VERTICAL": .continuous,
+    ]
+
     private static var reader: [SettingLink] { [
         SettingLink(key: "pref_default_reading_mode_key") { place in
             place.defaults.string(forKey: "mode").flatMap(ReadingMode.init).map { .int(Int32($0.flags)) }
@@ -441,6 +445,29 @@ enum AndroidSettings {
         .flag("crop_borders_webtoon", "reader.strip.crop"),
         .flag("landscape_zoom", "reader.zoomWide"),
         .flag("navigate_pan", "reader.panWide"),
+        .flag("pref_dual_page_split", "reader.split"),
+        .flag("pref_dual_page_invert", "reader.splitInvert"),
+        .flag("pref_dual_page_rotate", "reader.turnWide"),
+        .flag("pref_dual_page_rotate_invert", "reader.turnWideInvert"),
+        .flag("pref_dual_page_split_webtoon", "reader.strip.split"),
+        .flag("pref_dual_page_invert_webtoon", "reader.strip.splitInvert"),
+        .flag("pref_dual_page_rotate_webtoon", "reader.strip.turnWide"),
+        .flag("pref_dual_page_rotate_invert_webtoon", "reader.strip.turnWideInvert"),
+        .choice("reader_two_page_layout", "reader.twoPages", [
+            "NEVER": TwoPages.never.rawValue, "IN_LANDSCAPE": TwoPages.landscape.rawValue, "ALWAYS": TwoPages.always.rawValue,
+        ]),
+        SettingLink(key: "pref_vertical_navigator") { place in
+            place.defaults.string(forKey: "reader.side").map { stored in
+                let side = ReadingModes(rawValue: stored)
+                return .set(Set(modes.filter { side[$0.value] }.map(\.key)))
+            }
+        } write: { value, place in
+            guard case .set(let names) = value else { return false }
+            place.defaults.set(ReadingModes(Set(modes.filter { names.contains($0.key) }.map(\.value))).rawValue, forKey: "reader.side")
+            return true
+        },
+        .flag("pref_vertical_navigator_on_left", "reader.side.left"),
+        .number("pref_vertical_navigator_height", "reader.side.height", 65...100),
         .number("webtoon_side_padding", "reader.strip.padding", 0...25),
         .choice("reader_hide_threshold", "reader.strip.hide", [
             "HIGHEST": HideSpeed.highest.rawValue, "HIGH": HideSpeed.high.rawValue, "LOW": HideSpeed.low.rawValue, "LOWEST": HideSpeed.lowest.rawValue,

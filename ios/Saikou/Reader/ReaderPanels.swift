@@ -218,12 +218,13 @@ struct ChipRow<Value: Hashable>: View {
 struct SliderRow: View {
     let title: String
     let range: ClosedRange<Int>
+    let step: Int
     let text: (Int) -> String
     @Binding var value: Int
     @Environment(\.palette) private var colors
 
-    init(_ title: String, _ range: ClosedRange<Int>, value: Binding<Int>, text: @escaping (Int) -> String = { "\($0)" }) {
-        (self.title, self.range, self.text) = (title, range, text)
+    init(_ title: String, _ range: ClosedRange<Int>, step: Int = 1, value: Binding<Int>, text: @escaping (Int) -> String = { "\($0)" }) {
+        (self.title, self.range, self.step, self.text) = (title, range, step, text)
         _value = value
     }
 
@@ -235,7 +236,8 @@ struct SliderRow: View {
                 Text(text(value)).font(.subheadline.monospacedDigit()).padding(.horizontal, 8).padding(.vertical, 1)
                     .background(colors.raised, in: Capsule())
             }.accessibilityHidden(true)
-            Slider(value: Binding(get: { Double(value) }, set: { value = Int($0.rounded()) }), in: Double(range.lowerBound)...Double(range.upperBound))
+            Slider(value: Binding(get: { Double(value) }, set: { value = Int(($0 / Double(step)).rounded()) * step }),
+                   in: Double(range.lowerBound)...Double(range.upperBound))
                 .tint(colors.accent).accessibilityLabel(title).accessibilityValue(text(value))
         }
     }
@@ -275,6 +277,7 @@ struct ReaderSheet: View {
             taps(stored.$stripZones, stored.$stripInvert)
             SliderRow("Side padding", 0...25, value: stored.$padding) { "\($0)%" }.padding(.horizontal, 24).padding(.vertical, 8)
             SheetRow.check("Crop borders", stored.$stripCrop)
+            wide(stored.$stripSplits, stored.$stripSwapsHalves, stored.$stripTurns, stored.$stripTurnsLeft)
             SheetRow.check("Double tap to zoom", stored.$doubleTap)
             SheetRow.check("Disable zoom out", stored.$noZoomOut)
         } else {
@@ -285,7 +288,16 @@ struct ReaderSheet: View {
             SheetRow.check("Crop borders", stored.$crop)
             SheetRow.check("Automatically zoom into wide images", stored.$zoomsWide)
             SheetRow.check("Pan wide images", stored.$pansWide)
+            wide(stored.$splits, stored.$swapsHalves, stored.$turns, stored.$turnsLeft)
+            if stored.two { ChipRow("Two pages side by side", TwoPages.allCases, value: stored.$twoPages, name: \.rawValue) }
         }
+    }
+
+    @ViewBuilder private func wide(_ split: Binding<Bool>, _ swap: Binding<Bool>, _ turn: Binding<Bool>, _ flip: Binding<Bool>) -> some View {
+        SheetRow.check("Split wide pages", split)
+        if split.wrappedValue { SheetRow.check("Invert split page placement", swap) }
+        SheetRow.check("Rotate wide pages to fit", turn)
+        if turn.wrappedValue { SheetRow.check("Flip orientation of rotated wide pages", flip) }
     }
 
     private func heading(_ text: String) -> some View {
@@ -302,6 +314,11 @@ struct ReaderSheet: View {
     @ViewBuilder private var general: some View {
         ChipRow("Background color", ReaderBackground.allCases, value: stored.$background, name: \.title)
         SheetRow.check("Show page number", stored.$number)
+        ChipRow("Use vertical chapter navigator in", stored.sideSwitches)
+        if stored.side != ReadingModes() {
+            SheetRow.check("Place vertical navigator on the left side", stored.$sideLeft)
+            SliderRow("Vertical navigator height", 65...100, step: 5, value: stored.$sideHeight).padding(.horizontal, 24).padding(.vertical, 8)
+        }
         SheetRow.check("Fullscreen", stored.$fullscreen)
         if stored.fullscreen { SheetRow.check("Show content in cutout area", stored.$cutout) }
         SheetRow.check("Keep screen on", stored.$awake)
@@ -326,6 +343,13 @@ struct ReaderSheet: View {
         }
         SheetRow.check("Grayscale", stored.$gray)
         SheetRow.check("Inverted", stored.$inverted)
+    }
+}
+
+extension StoredReaderSettings {
+    /// The navigator's place, a switch for each reading mode.
+    fileprivate var sideSwitches: [(name: String, on: Binding<Bool>)] {
+        ReadingMode.allCases.map { mode in (mode.title, Binding(get: { side[mode] }, set: { side[mode] = $0 })) }
     }
 }
 
@@ -370,17 +394,33 @@ struct ReaderPreferences: View {
                 Toggle("Crop borders", isOn: stored.$crop)
                 Toggle("Automatically zoom into wide images", isOn: stored.$zoomsWide)
                 Toggle("Pan wide images", isOn: stored.$pansWide)
+                wide(stored.$splits, stored.$swapsHalves, stored.$turns, stored.$turnsLeft)
+                if stored.two { choice("Two pages side by side", TwoPages.allCases, stored.$twoPages, \.rawValue) }
             }
             group("Long strip") {
                 taps(stored.$stripZones, stored.$stripInvert)
                 SliderRow("Side padding", 0...25, value: stored.$padding) { "\($0)%" }
                 choice("Sensitivity for hiding menu on scroll", HideSpeed.allCases, stored.$hideSpeed, \.title)
                 Toggle("Crop borders", isOn: stored.$stripCrop)
+                wide(stored.$stripSplits, stored.$stripSwapsHalves, stored.$stripTurns, stored.$stripTurnsLeft)
                 Toggle("Double tap to zoom", isOn: stored.$doubleTap)
                 Toggle("Disable zoom out", isOn: stored.$noZoomOut)
             }
+            group("Navigation") {
+                ChipRow("Use vertical chapter navigator in", stored.sideSwitches, inset: 0)
+                Toggle("Place vertical navigator on the left side", isOn: stored.$sideLeft).disabled(stored.side == ReadingModes())
+                if stored.side != ReadingModes() { SliderRow("Vertical navigator height", 65...100, step: 5, value: stored.$sideHeight) }
+            }
             group("Actions") { Toggle("Show actions on long tap", isOn: stored.$holds) }
         }
+    }
+
+    @ViewBuilder private func wide(_ split: Binding<Bool>, _ swap: Binding<Bool>, _ turn: Binding<Bool>, _ flip: Binding<Bool>) -> some View {
+        Toggle("Split wide pages", isOn: split)
+        toggle("Invert split page placement", "If the placement of the split wide pages does not match the reading direction", swap)
+            .disabled(!split.wrappedValue)
+        Toggle("Rotate wide pages to fit", isOn: turn)
+        Toggle("Flip orientation of rotated wide pages", isOn: flip).disabled(!turn.wrappedValue)
     }
 
     @ViewBuilder private func group(_ title: String, @ViewBuilder _ rows: () -> some View) -> some View {

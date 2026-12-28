@@ -174,7 +174,7 @@ final class StripReader: UIScrollView, UIScrollViewDelegate, PageViewer {
     }
 
     private func make(_ item: ReaderItem) -> UIView {
-        let view: UIView = if let page = item.page { PageView(model.images.slot(page), model: model) }
+        let view: UIView = if let page = item.page { PageView([model.images.slot(page)], model: model) }
             else { TransitionView(item.transition!, model: model) }
         views[item.key] = view
         column.addSubview(view)
@@ -189,8 +189,8 @@ final class StripReader: UIScrollView, UIScrollViewDelegate, PageViewer {
         guard let first = spans.firstIndex(where: { $0.upperBound > line }) else { return items.indices.last }
         // At the very end nothing further can reach the top.
         if let end = spans.last?.upperBound, end <= bottom + 1, let last = items.lastIndex(where: { $0.page != nil }) { return max(first, last) }
-        guard case .page(let chapter, _) = items[first].key else { return first }
-        let last = items.lastIndex { if case .page(chapter, _) = $0.key { true } else { false } } ?? first
+        guard case .page(let chapter, _, _) = items[first].key else { return first }
+        let last = items.lastIndex { if case .page(chapter, _, _) = $0.key { true } else { false } } ?? first
         return spans[last].upperBound <= bottom + 1 ? last : first
     }
 

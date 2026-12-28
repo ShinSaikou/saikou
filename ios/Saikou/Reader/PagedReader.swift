@@ -1,7 +1,8 @@
 import SaikouShared
 import UIKit
 
-/// The paged viewer: one screen per item, side by side or one under the other.
+/// The paged viewer: one screen per item, side by side or one under the other. An item is a page, a half
+/// of a wide one, or two pages.
 ///
 /// `index` is the item the reader is on. It changes when a turn starts, so taps that come faster than
 /// the animation each turn one page. New chapters wait until nothing moves, and the reader is then put
@@ -52,20 +53,38 @@ final class PagedReader: UIScrollView, UIScrollViewDelegate, PageViewer {
         waiting = nil
         shown = chapters
         let previous = items.indices.contains(index) ? items[index] : nil
-        let list = ReaderItem.list(chapters, showsTransition: model.settings.card)
-        pages = list.compactMap(\.page)
+        let list = list(chapters)
+        pages = list.flatMap(\.pages)
         items = reversed ? list.reversed() : list
         // The card on screen may be gone because its chapter has loaded: go on to that chapter.
         let landing = ChapterTransitionLandingKt.pageAfterRemovedTransition(shown: previous?.value, items: list.map(\.value), chapters: chapters)
         let key = landing?.key ?? previous?.key
+        // The pages may be paired or split in another way than before.
         index = items.firstIndex { $0.key == key }
+            ?? (landing ?? previous?.page).flatMap { page in items.firstIndex { $0.shows(page) } }
             ?? chapters.currChapter.pages.flatMap { pages in items.firstIndex { $0.page === pages.first } } ?? 0
         place()
         report(byReader: false)
     }
 
+    private func list(_ chapters: ViewerChapters) -> [ReaderItem] {
+        let images = model.images, two = model.two, shift = model.settings.shifted
+        return ReaderItem.list(chapters, showsTransition: model.settings.card) { pages in
+            if two { return ReaderItem.spreads(pages, shift: shift, isWide: images.isWide) }
+            if case .halves = images.look.wide { return ReaderItem.halves(pages, isWide: images.isWide) }
+            return pages
+        }
+    }
+
+    /// A page that turns out wide is split, or stands alone.
+    func resized() {
+        guard let shown, waiting == nil else { return }
+        let keys = list(shown).map(\.key)
+        if keys != (reversed ? items.reversed() : items).map(\.key) { show(shown) }
+    }
+
     func move(to page: ReaderPage) {
-        guard let target = items.firstIndex(where: { $0.key == page.key }) else { return }
+        guard let target = items.firstIndex(where: { $0.key == page.key }) ?? items.firstIndex(where: { $0.shows(page) }) else { return }
         // A neighbour slides in; anything further would race past the pages between.
         let near = abs(target - index) == 1 && extent != .zero
         index = target
@@ -128,8 +147,8 @@ final class PagedReader: UIScrollView, UIScrollViewDelegate, PageViewer {
     }
 
     private func make(_ item: ReaderItem) -> UIView {
-        let view: UIView = if let page = item.page { ZoomPageView(model.images.slot(page), model: model) }
-            else { TransitionView(item.transition!, model: model) }
+        let view: UIView = if let transition = item.transition { TransitionView(transition, model: model) }
+            else { ZoomPageView((reversed ? item.pages.reversed() : item.pages).map(model.images.slot), model: model) }
         views[item.key] = view
         addSubview(view)
         return view
@@ -153,7 +172,7 @@ final class PagedReader: UIScrollView, UIScrollViewDelegate, PageViewer {
         report(byReader: true)
     }
 
-    func page(at point: CGPoint) -> ReaderPage? { items.indices.contains(index) ? items[index].page : nil }
+    func page(at point: CGPoint) -> ReaderPage? { current.map { $0.page(at: convert(point, to: $0)) } }
 
     private func turn() {
         if model.settings.animates { return glide.move(to: offset(index)) }
@@ -191,8 +210,8 @@ final class PagedReader: UIScrollView, UIScrollViewDelegate, PageViewer {
         guard items.indices.contains(index) else { return }
         let item = items[index]
         let place = reversed ? items.count - 1 - index : index
-        let before = (reversed ? Array(items.reversed()) : items).prefix(place).count { $0.page != nil }
-        model.images.focus(pages, visible: before..<before + (item.page == nil ? 0 : 1), window: model.state.preload)
+        let before = (reversed ? items.reversed() : items).prefix(place).reduce(0) { $0 + $1.pages.count }
+        model.images.focus(pages, visible: before..<before + item.pages.count, window: model.state.preload, step: model.two ? 2 : 1)
         guard item.key != reported else { return }
         if let reported, let from = items.firstIndex(where: { $0.key == reported }) { forward = (index > from) != reversed }
         reported = item.key

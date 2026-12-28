@@ -23,6 +23,18 @@ import SwiftUI
     /// A word on what was just changed.
     private(set) var toast: String?
     var settings = ReaderSettings() { didSet { apply(oldValue) } }
+    /// Whether the pages have more width than height. The screen says so.
+    var landscape = false {
+        didSet {
+            guard landscape != oldValue, settings.two else { return }
+            applyLook()
+            viewer?.refresh()
+        }
+    }
+    /// Two pages show side by side.
+    var two: Bool {
+        SpreadsKt.twoPagesShown(enabled: settings.two, layout: settings.twoPages.shared, mode: settings.mode.shared, landscape: landscape)
+    }
 
     @ObservationIgnored let images = PageStore()
     @ObservationIgnored var library: Library?
@@ -51,6 +63,8 @@ import SwiftUI
     var ready: Bool { state.phase is ReaderPhaseReady }
     var page: Int { Int(state.currentPage) }
     var pageCount: Int { Int(state.totalPages) }
+    /// The later page while two show.
+    var lastPage: Int { state.spreadLastPage?.intValue ?? page }
     /// The chapter on screen; the one being opened before that.
     var chapter: SaikouRuntime.Chapter { chapters[Int(state.currentChapter?.chapter.id ?? first)] }
     var hasPrevious: Bool { state.window?.prevChapter != nil }
@@ -79,7 +93,7 @@ import SwiftUI
         images.content = { [unowned self] id in
             contents[id].map { ($0, Artwork.key(item.book, chapters[Int(id)])) }
         }
-        images.resized = { [unowned self] in (viewer as? StripReader)?.resized() }
+        images.resized = { [unowned self] in viewer?.resized() }
         let session = ReaderSupportKt.readerSession(title: item.book.title, chapters: chapters.enumerated().map { id, chapter in
             ReaderSupportKt.readerChapter(id: Int64(id), url: chapter.url, name: chapter.name,
                                           number: chapter.chapterNumber, scanlator: chapter.scanlator)
@@ -96,10 +110,14 @@ import SwiftUI
         Task { await Artwork.shared.trimPages() }
     }
 
+    private func applyLook() {
+        images.look = PageLook(wide: two ? .whole : settings.wide, crop: settings.crop, gray: settings.gray, inverted: settings.inverted,
+                               margins: settings.background == .automatic && !settings.mode.isStrip)
+    }
+
     private func apply(_ old: ReaderSettings) {
         guard settings != old else { return }
-        images.look = PageLook(crop: settings.crop, gray: settings.gray, inverted: settings.inverted,
-                               margins: settings.background == .automatic && !settings.mode.isStrip)
+        applyLook()
         if settings.mode != old.mode || settings.rotation != old.rotation {
             send(ReaderEventPreferencesChanged(effectiveMode: settings.mode.shared, effectiveOrientation: settings.rotation.shared))
         }
@@ -125,7 +143,7 @@ import SwiftUI
     func reached(_ item: ReaderItem, byReader: Bool) {
         if byReader, state.menuVisible, !state.scrubbing, !state.movingBySlider { send(ReaderEventHideMenu.shared) }
         if let page = item.page {
-            send(ReaderEventPageSelected(page: page, alsoShown: nil))
+            send(ReaderEventPageSelected(page: page, alsoShown: item.pages.dropFirst().first))
         } else if let transition = item.transition {
             if transition.to != nil {
                 send(ReaderEventTransitionSelected(transition: transition))
@@ -192,7 +210,7 @@ import SwiftUI
         case let effect as ReaderEffectMoveViewerToPage: viewer?.move(to: effect.page)
         case let effect as ReaderEffectCommitProgress:
             let page = Int(effect.pageIndex), count = effect.chapter.pages?.count ?? 0
-            library?.record(item, chapters[Int(effect.chapter.chapter.id)], page: page, count: count)
+            library?.record(item, chapters[Int(effect.chapter.chapter.id)], page: page, count: count, finished: effect.chapterFinished)
             library?.downloadAhead(item, page: page, count: count, next: state.window?.nextChapter.map { chapters[Int($0.chapter.id)] },
                                    copies: ChapterSkips(.standard).copies)
             if effect.chapterFinished { library?.finished(item, effect.readBack.map { chapters[$0.intValue] }) }

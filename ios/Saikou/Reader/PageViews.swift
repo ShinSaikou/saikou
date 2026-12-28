@@ -32,6 +32,45 @@ final class PictureView: UIView {
     }
 }
 
+/// One page, or two next to each other at one height, as if printed on one sheet.
+final class SheetView: UIView {
+    /// From left to right.
+    let pictures: [PictureView]
+    /// The pages' sizes in pixels, once they are known.
+    var sizes: [CGSize] = [] { didSet { if sizes != oldValue { setNeedsLayout() } } }
+
+    init(pages: Int) {
+        pictures = (0..<pages).map { _ in PictureView() }
+        super.init(frame: .zero)
+        pictures.forEach(addSubview)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    /// The size of the sheet with pages of `sizes`: the higher one is made as small as the other.
+    static func size(_ sizes: [CGSize]) -> CGSize? {
+        guard let height = sizes.map(\.height).min(), height > 0 else { return nil }
+        return CGSize(width: sizes.reduce(0) { $0 + $1.width * height / $1.height }, height: height)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard pictures.count > 1, sizes.count == pictures.count, let sheet = Self.size(sizes) else {
+            pictures.forEach { $0.frame = bounds }
+            return
+        }
+        let scale = traitCollection.displayScale
+        var width: CGFloat = 0
+        for (picture, size) in zip(pictures, sizes) {
+            // On whole pixels, so no line shows between the two.
+            let left = (width / sheet.width * bounds.width * scale).rounded() / scale
+            width += size.width * sheet.height / size.height
+            let right = (width / sheet.width * bounds.width * scale).rounded() / scale
+            picture.frame = CGRect(x: left, y: 0, width: right - left, height: bounds.height)
+        }
+    }
+}
+
 /// The reason a page isn't there, with a spinner or a button under it, in the middle of the view.
 private final class CardView: UIView {
     private let stack = UIStackView()
@@ -76,19 +115,24 @@ private final class CardView: UIView {
     }
 }
 
-/// One page in a viewer: the picture once it's there, the reason and a retry button when it failed.
+/// A page in a viewer, or two side by side: the picture once it's there, the reason and a retry button
+/// when it failed.
 class PageView: UIView {
-    let slot: PageSlot
-    let picture = PictureView()
+    /// From left to right.
+    let slots: [PageSlot]
+    let sheet: SheetView
     private let card = CardView()
     fileprivate unowned let model: ReaderModel
+    /// Two pages are shown once both are there.
+    fileprivate var loaded: Bool { slots.allSatisfy { $0.image != nil } }
 
-    init(_ slot: PageSlot, model: ReaderModel) {
-        self.slot = slot
+    init(_ slots: [PageSlot], model: ReaderModel) {
+        self.slots = slots
         self.model = model
+        sheet = SheetView(pages: slots.count)
         super.init(frame: .zero)
         clipsToBounds = true
-        addSubview(picture)
+        addSubview(sheet)
         addSubview(card)
         isAccessibilityElement = true
         accessibilityTraits = .image
@@ -98,15 +142,17 @@ class PageView: UIView {
 
     override func updateProperties() {
         super.updateProperties()
-        let number = Int(slot.page.number)
-        picture.image = slot.image
-        card.isHidden = slot.image != nil
-        isAccessibilityElement = slot.failure == nil
-        accessibilityLabel = "Page \(number)"
-        if slot.image == nil {
-            card.set(slot.failure, light: model.settings.light) { [weak self] in
+        let loaded = loaded, failure = slots.compactMap(\.failure).first
+        for (picture, slot) in zip(sheet.pictures, slots) { picture.image = loaded ? slot.image : nil }
+        sheet.sizes = slots.compactMap(\.size)
+        card.isHidden = loaded
+        isAccessibilityElement = failure == nil
+        let numbers = slots.map { Int($0.page.number) }.sorted()
+        accessibilityLabel = numbers.count > 1 ? "Pages \(numbers[0]) and \(numbers[1])" : "Page \(numbers[0])"
+        if !loaded {
+            card.set(failure, light: model.settings.light) { [weak self] in
                 guard let self else { return }
-                model.images.retry(slot)
+                for slot in slots where slot.failure != nil { model.images.retry(slot) }
             }
         }
         setNeedsLayout()
@@ -115,11 +161,11 @@ class PageView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         card.frame = bounds
-        picture.frame = bounds
+        if sheet.superview === self { sheet.frame = bounds }
     }
 }
 
-/// A page of the paged viewer: fitted to the screen, zoomed by pinch or double tap.
+/// A page of the paged viewer, or two: fitted to the screen, zoomed by pinch or double tap.
 final class ZoomPageView: PageView, UIScrollViewDelegate {
     private let scroll = UIScrollView()
     private let shade = CAGradientLayer()
@@ -135,15 +181,15 @@ final class ZoomPageView: PageView, UIScrollViewDelegate {
         }
     }
 
-    override init(_ slot: PageSlot, model: ReaderModel) {
-        super.init(slot, model: model)
+    override init(_ slots: [PageSlot], model: ReaderModel) {
+        super.init(slots, model: model)
         scroll.delegate = self
         scroll.maximumZoomScale = 5
         scroll.contentInsetAdjustmentBehavior = .never
         scroll.showsVerticalScrollIndicator = false
         scroll.showsHorizontalScrollIndicator = false
         scroll.panGestureRecognizer.isEnabled = false
-        scroll.addSubview(picture)
+        scroll.addSubview(sheet)
         insertSubview(scroll, at: 0)
         layer.insertSublayer(shade, at: 0)
     }
@@ -154,22 +200,21 @@ final class ZoomPageView: PageView, UIScrollViewDelegate {
 
     override func updateProperties() {
         super.updateProperties()
-        if let margins = slot.margins, slot.image != nil {
+        if let margins = slots[0].margins, loaded {
             shade.isHidden = false
             shade.colors = [margins.top, margins.bottom].map { ($0 ? UIColor.black : .white).cgColor }
         } else { shade.isHidden = true }
     }
 
     override func layoutSubviews() {
-        let place = picture.frame
         super.layoutSubviews()
-        picture.frame = place
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         shade.frame = bounds
         CATransaction.commit()
         let area = bounds.inset(by: insets)
-        guard let size = slot.size, area.width > 0, area.height > 0 else { return }
+        let sizes = slots.compactMap(\.size)
+        guard sizes.count == slots.count, let size = SheetView.size(sizes), area.width > 0, area.height > 0 else { return }
         let settings = model.settings
         let start = settings.start.side(settings.mode)
         if let fitted, fitted == (area, size, settings.scale, start) { return }
@@ -187,8 +232,8 @@ final class ZoomPageView: PageView, UIScrollViewDelegate {
         case .original: 1 / traitCollection.displayScale
         case .smart: size.height > size.width ? wide : high
         }
-        picture.frame = CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale)
-        scroll.contentSize = picture.frame.size
+        sheet.frame = CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale)
+        scroll.contentSize = sheet.frame.size
         center()
         scroll.contentOffset = CGPoint(x: edge(start), y: -scroll.contentInset.top)
         openWide()
@@ -214,24 +259,25 @@ final class ZoomPageView: PageView, UIScrollViewDelegate {
         scroll.panGestureRecognizer.isEnabled = content.width > scroll.bounds.width + 1 || content.height > scroll.bounds.height + 1
     }
 
-    func viewForZooming(in scrollView: UIScrollView) -> UIView? { slot.image == nil ? nil : picture }
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { loaded ? sheet : nil }
     func scrollViewDidZoom(_ scrollView: UIScrollView) { center() }
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { opening?.cancel() }
     func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) { opening?.cancel() }
 
     /// A page wider than high is zoomed until it fills the height, starting at the side it is read from.
+    /// Two pages are left as they are.
     private func openWide() {
         opening?.cancel()
         let settings = model.settings
-        guard let entered, let fitted, settings.zoomsWide, settings.scale == .screen, !isZoomed,
-              fitted.size.width > fitted.size.height, picture.frame.height > 0 else { return }
-        let target = scroll.bounds.height / picture.frame.height
+        guard slots.count == 1, let entered, let fitted, settings.zoomsWide, settings.scale == .screen, !isZoomed,
+              fitted.size.width > fitted.size.height, sheet.frame.height > 0 else { return }
+        let target = scroll.bounds.height / sheet.frame.height
         guard target > 1.01 else { return }
         var side = settings.start.side(settings.mode)
         if !entered { side = side == .left ? .right : side == .right ? .left : side }
         opening = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
-            guard !Task.isCancelled, let self, self.entered != nil, slot.image != nil, !isZoomed else { return }
+            guard !Task.isCancelled, let self, self.entered != nil, loaded, !isZoomed else { return }
             scroll.maximumZoomScale = max(5, target)
             animate(0.5) {
                 self.scroll.zoomScale = target
@@ -259,13 +305,19 @@ final class ZoomPageView: PageView, UIScrollViewDelegate {
     func toggleZoom(at point: CGPoint) {
         opening?.cancel()
         if isZoomed { return resetZoom(animated: true) }
-        guard slot.image != nil else { return }
-        let target = convert(point, to: picture)
+        guard loaded else { return }
+        let target = convert(point, to: sheet)
         let size = CGSize(width: scroll.bounds.width / 2, height: scroll.bounds.height / 2)
         animate(Double(model.settings.zoomTime) / 1000) {
             self.scroll.zoom(to: CGRect(x: target.x - size.width / 2, y: target.y - size.height / 2, width: size.width, height: size.height),
                              animated: false)
         }
+    }
+
+    /// The page at `point`. Next to the pages, the nearest one.
+    func page(at point: CGPoint) -> ReaderPage {
+        let x = convert(point, to: sheet).x
+        return (zip(slots, sheet.pictures).first { x < $1.frame.maxX }?.0 ?? slots[slots.count - 1]).page
     }
 
     func resetZoom(animated: Bool) {

@@ -478,14 +478,15 @@ final class Library {
     }
 
     // Keep progress separate so turning a page never rewrites the chapter list.
-    func record(_ item: Listing, _ chapter: Chapter, page: Int, count: Int) {
+    /// `finished` is for a chapter whose last page is on screen next to `page`.
+    func record(_ item: Listing, _ chapter: Chapter, page: Int, count: Int, finished: Bool = false) {
         guard !incognito else { return }
         if listings[item.id] == nil, !save(item) { return }
         var value = position(item.book, chapter) ?? ReadingPosition(page: 0, count: count, finished: false)
         value.page = page
         value.count = count
         value.visited = .now
-        let justFinished = !value.finished && page + 1 == count
+        let justFinished = !value.finished && (finished || page + 1 == count)
         if justFinished { value.finished = true; value.readModifiedAt = Date.now.millis }
         updateProgress(item.id, chapter.url, value)
         if justFinished, trackers.automatic() { advanceTracks(item.id, chapter: chapter.chapterNumber) }

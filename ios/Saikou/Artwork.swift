@@ -261,10 +261,36 @@ actor Artwork {
 
 
 extension Artwork {
-    func apply(_ look: PageLook, to original: CGImage) -> (CGImage, PageMargins?) {
-        var image = look.crop ? trimMargins(original) : original
+    /// `second` asks for the half of a split page that is read last.
+    func apply(_ look: PageLook, second: Bool = false, to original: CGImage) -> (CGImage, PageMargins?) {
+        var image = arrange(original, look.wide, second: second)
+        if look.crop { image = trimMargins(image) }
         if look.gray || look.inverted { image = recolor(image, gray: look.gray, inverted: look.inverted) }
         return (image, look.margins ? margins(image) : nil)
+    }
+
+    private func arrange(_ image: CGImage, _ wide: WidePages, second: Bool) -> CGImage {
+        let full = CGSize(width: image.width, height: image.height)
+        guard wide != .whole, image.width > image.height else { return image }
+        func half(left: Bool) -> CGImage? {
+            image.cropping(to: CGRect(x: left ? 0 : image.width - image.width / 2, y: 0, width: image.width / 2, height: image.height))
+        }
+        if case .halves(let leftFirst) = wide { return half(left: leftFirst != second) ?? image }
+
+        let size = wide.size(of: full)
+        let space = image.colorSpace.flatMap { $0.model == .rgb && $0.supportsOutput ? $0 : nil } ?? CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
+        // Up is where y grows.
+        if case .turned(let left) = wide {
+            context.translateBy(x: left ? size.width : 0, y: left ? 0 : size.height)
+            context.rotate(by: left ? .pi / 2 : -.pi / 2)
+            context.draw(image, in: CGRect(origin: .zero, size: full))
+        } else if case .stacked(let leftFirst) = wide, let upper = half(left: leftFirst), let lower = half(left: !leftFirst) {
+            context.draw(upper, in: CGRect(x: 0, y: full.height, width: size.width, height: full.height))
+            context.draw(lower, in: CGRect(x: 0, y: 0, width: size.width, height: full.height))
+        }
+        return context.makeImage() ?? image
     }
 
     private func recolor(_ image: CGImage, gray: Bool, inverted: Bool) -> CGImage {

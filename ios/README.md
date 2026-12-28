@@ -45,8 +45,14 @@ A SwiftUI manga reader for iOS 26 and later. The embedded Java VM runs third-par
   dotted progress bar to change pages.
 - Hold a page to share or save it, set it as the cover, or write a note on it. With a keyboard, the arrow
   and page keys turn pages, **N** and **P** change chapters, and **Esc** closes the reader.
-- Not on iOS yet: two pages side by side, splitting and turning wide pages, scrolling by itself, and a
-  chapter bar at the side. iOS doesn't let apps turn pages with the volume keys.
+- **Split wide pages** shows a page that is wider than high as two, or on a long strip its halves one above
+  the other. **Rotate wide pages to fit** turns it instead. Sharing and saving keep the whole page.
+- **Use vertical chapter navigator in** moves the chapter buttons and the progress bar to the side of the
+  screen, for the reading modes you pick.
+- With **More > Settings > Experimental > Two pages side by side**, the two sideways modes show two pages at
+  once: in landscape, always or never. The first page and wide pages stand alone. **Shift pages** in the
+  menu's bottom row moves the pairs of a title by one page.
+- Not on iOS yet: scrolling by itself. iOS doesn't let apps turn pages with the volume keys.
 
 ### Appearance and layout
 

@@ -1,41 +1,66 @@
 import SaikouShared
 import UIKit
 
-/// What a viewer shows: a page, or the card between two chapters. `key` stays the same when the
-/// chapters are loaded again, so a viewer can find its place in a new list.
+/// What a viewer shows: a page, two of them side by side, or the card between two chapters. `key`
+/// stays the same when the chapters are loaded again, so a viewer can find its place in a new list.
 struct ReaderItem {
     enum Key: Hashable {
-        case page(chapter: Int64, index: Int)
+        /// `half` is the one of a split page that is read last.
+        case page(chapter: Int64, index: Int, half: Bool = false)
+        /// Two pages, by the first of them.
+        case spread(chapter: Int64, index: Int)
         case gap(Int64, Int64)
     }
 
     let key: Key
     let value: Any
-    var page: ReaderPage? { value as? ReaderPage }
+    /// In reading order. The card has none.
+    let pages: [ReaderPage]
+    var page: ReaderPage? { pages.first }
     var transition: ChapterTransition? { value as? ChapterTransition }
 
     init(_ value: Any) {
         self.value = value
         if let page = value as? ReaderPage {
             key = page.key
+            pages = [page]
+        } else if let spread = value as? PageSpread {
+            key = .spread(chapter: spread.first.chapter.chapter.id, index: Int(spread.first.index))
+            pages = spread.pages
         } else {
             let transition = value as! ChapterTransition
             let from = transition.from.chapter.id
             let to = transition.to?.chapter.id ?? (transition is ChapterTransition.Next ? .max : .min)
             // The card is the same one seen from either chapter.
             key = .gap(min(from, to), max(from, to))
+            pages = []
         }
     }
 
-    /// The items of `chapters` in reading order.
-    static func list(_ chapters: ViewerChapters, showsTransition: Bool) -> [ReaderItem] {
+    /// Whether `page` is on it, as a whole or in part.
+    func shows(_ page: ReaderPage) -> Bool {
+        pages.contains { $0.index == page.index && $0.chapter.chapter.id == page.chapter.chapter.id }
+    }
+
+    /// The items of `chapters` in reading order. `arrange` makes them out of a chapter's pages.
+    static func list(_ chapters: ViewerChapters, showsTransition: Bool, arrange: @escaping ([ReaderPage]) -> [Any] = { $0 }) -> [ReaderItem] {
         ViewerItemsKt.viewerItems(chapters: chapters, forceTransition: showsTransition,
-                                  adjacentItems: { $0 }, currentItems: { $0 }).items.map(ReaderItem.init)
+                                  adjacentItems: arrange, currentItems: arrange).items.map(ReaderItem.init)
+    }
+
+    /// The pages two by two, as in a printed book. `isWide` is nil for a page whose size isn't known yet.
+    static func spreads(_ pages: [ReaderPage], shift: Bool, isWide: @escaping (ReaderPage) -> Bool?) -> [Any] {
+        SpreadsKt.spreadItems(pages: pages, shift: shift) { isWide($0).map { $0 ? .wide : .narrow } }
+    }
+
+    /// The pages with the second half of each wide one after it.
+    static func halves(_ pages: [ReaderPage], isWide: (ReaderPage) -> Bool?) -> [Any] {
+        pages.flatMap { isWide($0) == true ? [$0, InsertPage(parent: $0, partIndex: 0, partStream: nil)] : [$0] }
     }
 }
 
 extension ReaderPage {
-    var key: ReaderItem.Key { .page(chapter: chapter.chapter.id, index: Int(index)) }
+    var key: ReaderItem.Key { .page(chapter: chapter.chapter.id, index: Int(index), half: self is InsertPage) }
 }
 
 /// The view side of the reader, paged or a long strip. The model tells it what to show and hears back
@@ -45,6 +70,8 @@ extension ReaderPage {
     func move(to page: ReaderPage)
     /// A setting that changes the look or the items was changed.
     func refresh()
+    /// The size of a page became known, or another one.
+    func resized()
     /// What a tap on a zone does, for the keys of a keyboard too.
     func perform(_ action: TapAction)
     /// The page at `point`, for the menu of a page that is held.

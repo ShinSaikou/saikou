@@ -84,6 +84,8 @@ private var samples: SettingValues {
         "reader_tapping_inverted_webtoon": .string("VERTICAL"), "pref_image_scale_type_key": .int(2),
         "pref_zoom_start_key": .int(2), "webtoon_side_padding": .int(10), "reader_hide_threshold": .string("HIGH"),
         "custom_brightness_value": .int(-30), "color_filter_value": .int(-16777216), "color_filter_mode": .int(1),
+        "reader_two_page_layout": .string("ALWAYS"), "pref_vertical_navigator": .set(["LEFT_TO_RIGHT", "WEBTOON"]),
+        "pref_vertical_navigator_height": .int(80),
     ]
     for key in ["pref_filter_library_downloaded_v2", "pref_filter_library_unread_v2", "pref_filter_library_started_v2",
                 "pref_filter_library_bookmarked_v2", "pref_filter_library_completed_v2",
@@ -103,7 +105,10 @@ private var samples: SettingValues {
                 "pref_show_page_number_key", "always_show_chapter_transition", "reader_long_tap", "crop_borders",
                 "crop_borders_webtoon", "landscape_zoom", "navigate_pan", "pref_enable_double_tap_zoom_webtoon",
                 "webtoon_disable_zoom_out", "pref_custom_brightness_key", "pref_color_filter_key", "pref_grayscale",
-                "pref_inverted_colors", "skip_read", "skip_filtered", "skip_dupe"] {
+                "pref_inverted_colors", "skip_read", "skip_filtered", "skip_dupe", "pref_dual_page_split",
+                "pref_dual_page_invert", "pref_dual_page_rotate", "pref_dual_page_rotate_invert",
+                "pref_dual_page_split_webtoon", "pref_dual_page_invert_webtoon", "pref_dual_page_rotate_webtoon",
+                "pref_dual_page_rotate_invert_webtoon", "pref_vertical_navigator_on_left"] {
         all[key] = .bool(true)
     }
     return all
@@ -452,6 +457,36 @@ struct AndroidSettingsTests {
             #expect(AndroidSettings.read(place(defaults))["color_filter_value"] == .int(Int32(bitPattern: 0x8000_00FF)))
             _ = AndroidSettings.restore(["color_filter_value": .int(-1)], to: place(defaults))
             #expect(defaults.integer(forKey: "reader.filter") == 0xFFFF_FFFF)
+        }
+    }
+
+    @Test func everyReadingModeGoesOutUnderAndroidsNameAndComesBack() {
+        withDefaults { defaults in
+            let names: Set = ["LEFT_TO_RIGHT", "RIGHT_TO_LEFT", "VERTICAL", "WEBTOON", "CONTINUOUS_VERTICAL"]
+            defaults.set(ReadingModes(Set(ReadingMode.allCases)).rawValue, forKey: "reader.side")
+            #expect(AndroidSettings.read(place(defaults))["pref_vertical_navigator"] == .set(names))
+            _ = AndroidSettings.restore(["pref_vertical_navigator": .set([])], to: place(defaults))
+            #expect(ReadingModes(rawValue: defaults.string(forKey: "reader.side") ?? "missing") == ReadingModes())
+            _ = AndroidSettings.restore(["pref_vertical_navigator": .set(names)], to: place(defaults))
+            #expect(ReadingModes(rawValue: defaults.string(forKey: "reader.side") ?? "") == ReadingModes(Set(ReadingMode.allCases)))
+        }
+    }
+
+    @Test(arguments: [("reader_two_page_layout", SettingValue.string("SOMETIMES"), "reader.twoPages"),
+                      ("pref_vertical_navigator_height", .int(50), "reader.side.height")])
+    func aPageLayoutOrHeightOutsideTheChoicesIsRefused(key: String, value: SettingValue, own: String) {
+        withDefaults { defaults in
+            let outcome = AndroidSettings.restore([key: value], to: place(defaults))
+            #expect(outcome.refused == [key] && outcome.applied == 0)
+            #expect(defaults.object(forKey: own) == nil)
+        }
+    }
+
+    @Test func theTwoPageSwitchAndTheShiftedTitlesStayOnThisDevice() {
+        withDefaults { defaults in
+            defaults.set(true, forKey: Experiments.twoPages)
+            defaults.set("alpha", forKey: "reader.twoPagesShifted")
+            #expect(AndroidSettings.read(place(defaults)) == [:])
         }
     }
 
