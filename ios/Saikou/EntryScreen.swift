@@ -16,6 +16,7 @@ struct EntryScreen: View {
     @AppStorage(ChapterSwipe.rightKey) private var swipeRight = ChapterSwipe.bookmark
     @AppStorage(ChapterSwipe.leftKey) private var swipeLeft = ChapterSwipe.read
     private var day = DayStyle()
+    private let accounts = TrackerAccounts.shared
     @State private var fetched: Listing?
     @State private var reading: ChapterLink?
     @State private var error: String?
@@ -25,6 +26,7 @@ struct EntryScreen: View {
     @State private var query = ""
     @State private var searching = false
     @State private var tracking = false
+    @State private var trackingSettings = false
     @State private var showCover = false
     @State private var question: Question?
     @State private var expected: Date?
@@ -40,6 +42,8 @@ struct EntryScreen: View {
     @State private var selection = Selection<String>()
     @State private var deleting = false
     @State private var notice: String?
+    /// The chapter to ask about for the trackers.
+    @State private var trackChapter: Double?
 
     init(book: Book) { self.book = book }
 
@@ -115,6 +119,13 @@ struct EntryScreen: View {
                 VStack(alignment: .trailing, spacing: 0) {
                     if !searching && !selection.active { continueButton }
                     if leftDownloads { downloadsQuestion }
+                    if let trackChapter {
+                        SnackBar(text: "Update trackers to chapter \(TrackerAPI.number(trackChapter))?", button: "OK") {
+                            library.advanceTracks(item.id, chapter: trackChapter)
+                            withAnimation { self.trackChapter = nil }
+                        } close: { withAnimation { self.trackChapter = nil } }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                 }.frame(maxWidth: .infinity, alignment: .trailing)
             }
             .notice($notice)
@@ -150,7 +161,8 @@ struct EntryScreen: View {
             let count = picked.count { downloads.keys.contains(Artwork.key(book, $0)) }
             Text("Delete the downloaded pages of ^[\(count) chapter](inflect: true) from this device?")
         }
-        .navigationDestination(isPresented: $tracking) { TrackingScreen(item: item) }
+        .sheet(isPresented: $tracking) { TrackSheet(item: item) { trackingSettings = true } }
+        .navigationDestination(isPresented: $trackingSettings) { TrackingSettings() }
         .task(id: runtime.host != nil) { await refresh() }
         .onChange(of: item.checked, initial: true) { expected = item.expectedRelease(now: .now, calendar: .current) }
         .sensoryFeedback(.impact, trigger: item.added != nil)
@@ -234,14 +246,14 @@ struct EntryScreen: View {
                 Button("Unbookmark chapter", image: .bookmarkRemove) { act { library.bookmark(item, picked, false) } }
             }
             if positions.contains(where: { $0?.finished != true }) {
-                Button("Mark as read", image: .done) { act { library.mark(item, picked, read: true) } }
+                Button("Mark as read", image: .done) { act { markRead(picked) } }
             }
             if positions.contains(where: { $0?.finished == true || ($0?.page ?? 0) > 0 }) {
                 Button("Mark as unread", image: .removeDone) { act { library.mark(item, picked, read: false) } }
             }
             if picked.count == 1, let index = item.chapters.firstIndex(where: { $0.url == picked[0].url }) {
                 Button("Mark previous as read", image: .playlistAddCheck) {
-                    act { library.mark(item, item.chapters[(index + 1)...].filter(item.includesGroup), read: true) }
+                    act { markRead(item.chapters[(index + 1)...].filter(item.includesGroup)) }
                 }
             }
             if !book.isLocal && saved.contains(false) {
@@ -314,7 +326,7 @@ struct EntryScreen: View {
 
     private var actions: some View {
         let saved = item.added != nil
-        let trackers = item.tracks?.count ?? 0
+        let trackers = item.tracks?.count { track in accounts.signedIn.contains { $0.id == track.id } } ?? 0
         let days = expected.flatMap { Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: .now), to: $0).day }
         return HStack(alignment: .top, spacing: 0) {
             EntryAction(title: saved ? "In library" : "Add to library", symbol: saved ? .favorite : .favoriteBorder, active: saved,
@@ -327,7 +339,10 @@ struct EntryScreen: View {
                 EntryAction(title: days.map { $0 == 1 ? "1 day" : "\($0) days" } ?? "N/A", symbol: .hourglassEmpty) { showingExpected = true }
             }
             EntryAction(title: trackers == 0 ? "Tracking" : trackers == 1 ? "1 tracker" : "\(trackers) trackers",
-                        symbol: trackers == 0 ? .sync : .done, active: trackers > 0) { tracking = true }
+                        symbol: trackers == 0 ? .sync : .done, active: trackers > 0) {
+                // Without an account there is nothing to follow yet.
+                if accounts.signedIn.isEmpty { trackingSettings = true } else { tracking = true }
+            }
             if home != nil {
                 EntryAction(title: "WebView", symbol: .globe) { Task { await openWebsite() } }
             }
@@ -421,7 +436,7 @@ struct EntryScreen: View {
                 }.tint(colors.accent)
             case .read:
                 Button(read ? "Mark as unread" : "Mark as read", image: read ? .removeDone : .done) {
-                    library.mark(item, chapter, read: !read)
+                    if read { library.mark(item, chapter, read: false) } else { markRead([chapter]) }
                 }.tint(colors.accent)
             case .download where book.isLocal: EmptyView()
             case .download:
@@ -434,6 +449,12 @@ struct EntryScreen: View {
                 }
             }
         }
+    }
+
+    private func markRead(_ chapters: [Chapter]) {
+        guard let news = library.tracksAfterMarking(item, library.mark(item, chapters, read: true)) else { return }
+        if news.ask { withAnimation { trackChapter = news.chapter } }
+        else { notice = "Updating trackers to chapter \(TrackerAPI.number(news.chapter))" }
     }
 
     private func open(_ chapter: Chapter) {

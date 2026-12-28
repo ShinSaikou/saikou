@@ -54,7 +54,11 @@ struct SaikouApp: App {
             if value == .background && UserDefaults.standard.bool(forKey: "refreshChapters") {
                 try? ChapterRefresh.schedule()
             }
-            if value == .active { Task { await library.sendPendingTracks() } }
+            if value == .active {
+                // The accounts can't be read while the phone is locked.
+                TrackerAccounts.shared.reload()
+                Task { await library.sendPendingTracks() }
+            }
         }
         .backgroundTask(.appRefresh(ChapterRefresh.identifier)) { [library, runtime] in
             await ChapterRefresh.run(runtime: runtime, library: library)

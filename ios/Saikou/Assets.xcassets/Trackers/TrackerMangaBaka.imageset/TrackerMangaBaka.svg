@@ -1,0 +1,6 @@
+<!-- The same picture as the Android app's brand_mangabaka. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 192 192">
+  <path fill="#1d3b3f" d="M0,0h192v192H0z"/>
+  <path fill="#4b3a6e" d="M96,30a66,66 0,1 1,0 132a66,66 0,1 1,0 -132z"/>
+  <path fill="#f6e05e" d="M96,40Q103.5,88.5 152,96Q103.5,103.5 96,152Q88.5,103.5 40,96Q88.5,88.5 96,40z"/>
+</svg>

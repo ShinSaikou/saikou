@@ -144,6 +144,8 @@ final class Library {
     var incognito = false
     var sendingTracks = false
     var trackError: String?
+    @ObservationIgnored var trackers = TrackerLink()
+    @ObservationIgnored let tracking = TrackQueue()
     var transferring = false
 
     init(folder: URL = URL.applicationSupportDirectory.appending(path: "Library-v1")) {
@@ -397,12 +399,13 @@ final class Library {
         let justFinished = !value.finished && page + 1 == count
         if justFinished { value.finished = true; value.readModifiedAt = Date.now.millis }
         updateProgress(item.id, chapter.url, value)
-        if justFinished { advanceTracks(item.id, chapter: chapter) }
+        if justFinished, trackers.automatic() { advanceTracks(item.id, chapter: chapter.chapterNumber) }
     }
 
-    /// Marks chapters without reading them. `tracks` says whether the trackers hear of it.
-    func mark(_ item: Listing, _ chapters: [Chapter], read: Bool, tracks: Bool = true) {
-        if listings[item.id] == nil, !save(item) { return }
+    /// Marks chapters without reading them, and returns those that weren't marked so already.
+    @discardableResult
+    func mark(_ item: Listing, _ chapters: [Chapter], read: Bool) -> [Chapter] {
+        if listings[item.id] == nil, !save(item) { return [] }
         let clock = Date.now.millis
         var values = progress[item.id] ?? [:]
         var changed: [Chapter] = []
@@ -415,14 +418,12 @@ final class Library {
             values[chapter.url] = value
             changed.append(chapter)
         }
-        guard !changed.isEmpty else { return }
-        save(values, for: item.id)
-        if read, tracks, let furthest = changed.max(by: { $0.chapterNumber < $1.chapterNumber }) {
-            advanceTracks(item.id, chapter: furthest)
-        }
+        if !changed.isEmpty { save(values, for: item.id) }
+        return changed
     }
 
-    func mark(_ item: Listing, _ chapter: Chapter, read: Bool) { mark(item, [chapter], read: read) }
+    @discardableResult
+    func mark(_ item: Listing, _ chapter: Chapter, read: Bool) -> [Chapter] { mark(item, [chapter], read: read) }
 
     func addReadingTime(_ item: Listing, _ chapter: Chapter, milliseconds: Int64) {
         guard !incognito, var position = position(item.book, chapter), position.visited != nil else { return }

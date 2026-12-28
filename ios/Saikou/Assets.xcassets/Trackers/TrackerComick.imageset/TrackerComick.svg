@@ -1,0 +1,5 @@
+<!-- The same picture as the Android app's brand_comick. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 192 192">
+  <path fill="#2b2f36" d="M0,0h192v192H0z"/>
+  <path fill="#e8eaed" d="M66,40h60a8,8 0,0 1,8 8v104l-38,-26l-38,26V48a8,8 0,0 1,8 -8z"/>
+</svg>

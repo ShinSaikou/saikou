@@ -16,7 +16,7 @@ struct StatisticsScreen: View {
         }
         let duration = seconds > 0 ? Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2)) : "None"
         let tracks = items.flatMap { $0.tracks ?? [] }
-        let scores = tracks.map(\.score).filter { $0 > 0 }
+        let scores = tracks.compactMap { track in Service(rawValue: track.id)?.outOfTen(track.score) }.filter { $0 > 0 }
         let mean = scores.isEmpty ? "N/A" : String(format: "%.1f", scores.reduce(0, +) / Double(scores.count))
         let completed = items.count { item in
             if case .online(_, let manga) = item.book.origin { return manga.status == 2 }

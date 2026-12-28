@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Observation
 import Security
 
 enum Vault {
@@ -72,9 +73,12 @@ enum Service: Int, CaseIterable, Identifiable, Sendable {
     var clientID: String {
         UserDefaults.standard.string(forKey: key + ".client") ?? Self.clients["\(self)"] ?? ""
     }
+    /// Whether the build brought the client to sign in with.
+    var builtIn: Bool { Self.clients["\(self)"]?.isEmpty == false }
     var secret: String? { self == .drive ? Self.clients["secret"] : nil }
     var connected: Bool { Vault.read(key) != nil }
-    var automatic: Bool { UserDefaults.standard.bool(forKey: key + ".auto") }
+    /// The service no longer accepts the sign-in.
+    var expired: Bool { UserDefaults.standard.bool(forKey: key + ".expired") }
 }
 
 struct Login: Sendable {
@@ -113,13 +117,54 @@ actor Accounts {
         var refresh: String?
         var expires: Date?
         var client: String?
+        /// Stays the same when the token is renewed, and changes with every sign-in.
+        var login: String?
+    }
+    /// What a request is made with.
+    struct Pass: Equatable, Sendable {
+        let access: String
+        fileprivate let login: String?
     }
     private var refreshing: [Service: Task<Grant, Error>] = [:]
 
-    func signOut(_ service: Service) throws {
+    private func stored(_ service: Service) -> Grant? {
+        Vault.read(service.key).flatMap { try? JSONDecoder().decode(Grant.self, from: $0) }
+    }
+
+    private func store(_ grant: Grant?, for service: Service) async throws {
+        try Vault.save(service.key, grant.map { try JSONEncoder().encode($0) })
+        for detail in [".expired", ".name", ".scale"] where grant == nil || detail == ".expired" {
+            UserDefaults.standard.removeObject(forKey: service.key + detail)
+        }
+        await TrackerAccounts.shared.reload()
+    }
+
+    func signOut(_ service: Service) async throws {
         refreshing.removeValue(forKey: service)?.cancel()
-        try Vault.save(service.key, nil)
-        UserDefaults.standard.set(false, forKey: service.key + ".auto")
+        let grant = stored(service)
+        try await store(nil, for: service)
+        // Signing out works offline too. The service forgets the sign-in when it hears of it.
+        guard service == .mangabaka, let token = grant?.refresh, let client = grant?.client else { return }
+        let form = HTTP.form(["token": token, "token_type_hint": "refresh_token", "client_id": client])
+        Task { _ = try? await HTTP.send("POST", HTTP.url("https://mangabaka.org/auth/oauth2/revoke"), body: Data(form.utf8),
+                                        type: "application/x-www-form-urlencoded") }
+    }
+
+    /// The service refused the sign-in. It stays, so that the entries still show whose they are.
+    func expire(_ service: Service, _ pass: Pass) async {
+        // Someone may have signed in again since.
+        guard stored(service).map(Self.pass) == pass else { return }
+        UserDefaults.standard.set(true, forKey: service.key + ".expired")
+        await TrackerAccounts.shared.reload()
+    }
+
+    /// Asks for the account's name and its way of scoring, which the sign-in itself doesn't tell.
+    func describe(_ service: Service) async {
+        guard service != .drive, service.connected, !service.expired,
+              let profile = try? await TrackerAPI(service: service).profile() else { return }
+        UserDefaults.standard.set(profile.name, forKey: service.key + ".name")
+        UserDefaults.standard.set(profile.scale, forKey: service.key + ".scale")
+        await TrackerAccounts.shared.reload()
     }
 
     func connect(_ login: Login, response: [String: String]) async throws {
@@ -133,30 +178,51 @@ actor Accounts {
             grant = try await Self.exchange(login.service, ["grant_type": "authorization_code", "code": code,
                 "client_id": login.client, "code_verifier": login.verifier, "redirect_uri": Service.callback])
         }
-        try Vault.save(login.service.key, JSONEncoder().encode(grant))
+        try await signIn(grant, to: login.service)
     }
 
-    func useToken(_ access: String, for service: Service) throws {
+    func useToken(_ access: String, for service: Service) async throws {
         guard !access.isEmpty, !access.contains(where: \.isWhitespace) else { throw TransferError.signIn }
-        try Vault.save(service.key, JSONEncoder().encode(Grant(access: access)))
+        try await signIn(Grant(access: access), to: service)
     }
 
-    func token(_ service: Service) async throws -> String {
-        guard let data = Vault.read(service.key), let grant = try? JSONDecoder().decode(Grant.self, from: data) else {
+    private func signIn(_ grant: Grant, to service: Service) async throws {
+        var grant = grant
+        grant.login = UUID().uuidString
+        refreshing.removeValue(forKey: service)?.cancel()
+        try await store(grant, for: service)
+        await describe(service)
+    }
+
+    private static func pass(_ grant: Grant) -> Pass { Pass(access: grant.access, login: grant.login) }
+
+    func token(_ service: Service) async throws -> String { try await pass(service).access }
+
+    /// What to make a request with. After a refusal this is a renewed one of the same sign-in, so
+    /// that a request is never made again for another account.
+    func pass(_ service: Service, refused: Pass? = nil) async throws -> Pass {
+        guard let grant = stored(service), !service.expired, refused == nil || refused?.login == grant.login else { throw TransferError.signIn }
+        if let refused { if refused.access != grant.access { return Self.pass(grant) } }
+        else { guard let date = grant.expires, date.timeIntervalSinceNow < 60 else { return Self.pass(grant) } }
+        guard let refresh = grant.refresh, let client = grant.client else {
+            await expire(service, Self.pass(grant))
             throw TransferError.signIn
         }
-        guard let date = grant.expires, date.timeIntervalSinceNow < 60 else { return grant.access }
-        guard let refresh = grant.refresh, let client = grant.client else { throw TransferError.signIn }
-        if let task = refreshing[service] { return try await task.value.access }
+        if let task = refreshing[service] { return Self.pass(try await task.value) }
         let task = Task {
-            let updated = try await Self.exchange(service, ["grant_type": "refresh_token", "refresh_token": refresh, "client_id": client])
+            var updated = try await Self.exchange(service, ["grant_type": "refresh_token", "refresh_token": refresh, "client_id": client])
+            updated.login = grant.login
             try Task.checkCancellation()
-            try Vault.save(service.key, JSONEncoder().encode(updated))
+            try await store(updated, for: service)
             return updated
         }
         refreshing[service] = task
         defer { refreshing[service] = nil }
-        return try await task.value.access
+        do { return Self.pass(try await task.value) }
+        catch TransferError.server(let status) where [400, 401].contains(status) {
+            await expire(service, Self.pass(grant))
+            throw TransferError.signIn
+        }
     }
 
     private static func exchange(_ service: Service, _ input: [String: String]) async throws -> Grant {
@@ -167,7 +233,39 @@ actor Accounts {
                                        type: "application/x-www-form-urlencoded").0
         let result = try jsonObject(data)
         guard let access = result.string("access_token"), !access.isEmpty else { throw TransferError.signIn }
+        // Comick lets people leave permissions out.
+        if service == .comick, input["code"] != nil,
+           result.string("refresh_token") == nil || result.string("scope")?.contains("library:write") != true {
+            throw TransferError.message("Comick needs your permission to change your library and to stay signed in. Sign in again and allow both.")
+        }
         return Grant(access: access, refresh: result.string("refresh_token") ?? fields["refresh_token"],
                      expires: result.number("expires_in").map { Date.now.addingTimeInterval(Double($0)) }, client: fields["client_id"])
+    }
+}
+
+/// Who is signed in where, for the screens to follow.
+@MainActor @Observable
+final class TrackerAccounts {
+    struct Account: Equatable {
+        var name: String
+        var scale: String?
+        var expired: Bool
+    }
+
+    static let shared = TrackerAccounts()
+    private var all: [Service: Account] = [:]
+
+    init() { reload() }
+
+    subscript(_ service: Service) -> Account? { all[service] }
+    var signedIn: [Service] { Service.trackers.filter { all[$0] != nil } }
+
+    func reload() {
+        let defaults = UserDefaults.standard
+        let current = Dictionary(uniqueKeysWithValues: Service.trackers.filter(\.connected).map { service in
+            (service, Account(name: defaults.string(forKey: service.key + ".name") ?? "",
+                              scale: defaults.string(forKey: service.key + ".scale"), expired: service.expired))
+        })
+        if current != all { all = current }
     }
 }

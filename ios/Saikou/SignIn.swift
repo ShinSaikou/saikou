@@ -12,15 +12,26 @@ private struct Browser: UIViewControllerRepresentable, Identifiable {
 // Listen only on the phone's loopback interface and only while Safari is showing.
 // This is the same registered redirect as the Android clients.
 @MainActor @Observable
-private final class Callback {
-    var browser: Browser?
-    var error: String?
-    var busy = false
-    var connected = false
+final class SignIn {
+    fileprivate var browser: Browser?
+    private(set) var error: String?
+    /// The service whose page is open.
+    private(set) var service: Service?
+    /// The service that `error` is about.
+    private(set) var failed: Service?
+    /// Goes up whenever something was done with an account.
+    private(set) var runs = 0
     private var listener: NWListener?
     private var login: Login?
 
-    func begin(_ request: Login) {
+    func begin(_ service: Service, client: String? = nil) {
+        stop()
+        begin(Login(service: service, client: client ?? service.clientID))
+    }
+
+    private func begin(_ request: Login) {
+        service = request.service
+        error = nil
         do {
             let url = try request.address()
             let params = NWParameters.tcp
@@ -31,7 +42,7 @@ private final class Callback {
                     guard let self, self.login?.state == request.state else { return }
                     switch state {
                     case .ready: self.browser = Browser(url: url)
-                    case .failed(let reason): self.stop(); self.error = reason.localizedDescription
+                    case .failed(let reason): self.stop(); self.failed = request.service; self.fail(reason)
                     default: break
                     }
                 }
@@ -42,10 +53,21 @@ private final class Callback {
             }
             listener = server
             login = request
-            busy = true
-            error = nil
             server.start(queue: .main)
-        } catch { self.error = error.localizedDescription }
+        } catch { fail(error) }
+    }
+
+    private func fail(_ error: Error) {
+        self.error = error.localizedDescription
+        failed = service ?? failed
+        service = nil
+    }
+
+    /// Runs what belongs to the account of `service`, and says what went wrong.
+    func run(_ service: Service, _ action: () async throws -> Void) async {
+        error = nil
+        do { try await action() } catch { failed = service; fail(error) }
+        runs += 1
     }
 
     private func receive(_ connection: NWConnection, buffer: Data) {
@@ -76,11 +98,8 @@ private final class Callback {
                 self.listener?.cancel()
                 self.listener = nil
                 self.browser = nil
-                defer { self.busy = false }
-                do {
-                    try await Accounts.shared.connect(login, response: fields)
-                    self.connected = true
-                } catch { self.error = error.localizedDescription }
+                await self.run(login.service) { try await Accounts.shared.connect(login, response: fields) }
+                self.service = nil
             }
         }
     }
@@ -96,69 +115,68 @@ private final class Callback {
         listener = nil
         browser = nil
         login = nil
-        busy = false
+        service = nil
     }
 }
 
-struct AccountSection: View {
+extension View {
+    /// Shows the service's page while `flow` waits for the answer.
+    func signInPage(_ flow: SignIn) -> some View {
+        @Bindable var flow = flow
+        return sheet(item: $flow.browser, onDismiss: { flow.stop() }) { $0.ignoresSafeArea() }.onDisappear { flow.stop() }
+    }
+}
+
+/// For builds that come without a client ID, and for tokens made on the service's website.
+struct ManualSignIn: View {
     let service: Service
-    @State private var callback = Callback()
+    let flow: SignIn
     @State private var client = ""
     @State private var access = ""
 
     var body: some View {
-        Section {
-            if callback.connected {
-                Label("Connected", image: .checkCircle).foregroundStyle(.green)
-                if service != .drive { AutoTracking(service: service) }
-                Button("Disconnect", role: .destructive) {
-                    Task {
-                        do {
-                            try await Accounts.shared.signOut(service)
-                            callback.connected = false
-                        } catch { callback.error = error.localizedDescription }
-                    }
+        VStack(alignment: .leading, spacing: 12) {
+            TextField("OAuth client ID", text: $client)
+            Text("Registered redirect: \(Text(Service.callback).font(.footnote.monospaced()))").font(.footnote).textSelection(.enabled)
+            Button("Sign in with \(service.name)") {
+                let id = client.trimmingCharacters(in: .whitespacesAndNewlines)
+                UserDefaults.standard.set(id, forKey: service.key + ".client")
+                flow.begin(service, client: id)
+            }.disabled(client.isEmpty || flow.service != nil)
+            SecureField("Access token", text: $access)
+            Button("Save in Keychain") {
+                Task {
+                    await flow.run(service) { try await Accounts.shared.useToken(access.trimmingCharacters(in: .whitespacesAndNewlines), for: service) }
+                    if flow.error == nil { access = "" }
                 }
-            } else {
-                if service != .drive || service.clientID.isEmpty {
-                    TextField("OAuth client ID", text: $client).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Text("Registered redirect").font(.caption).foregroundStyle(.secondary)
-                    Text(Service.callback).font(.footnote.monospaced()).textSelection(.enabled)
-                }
-                Button("Sign in with \(service.name)") {
-                    let id = client.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if service != .drive { UserDefaults.standard.set(id, forKey: service.key + ".client") }
-                    callback.begin(Login(service: service, client: id))
-                }.disabled(client.isEmpty || callback.busy)
-                DisclosureGroup("Use an access token") {
-                    SecureField("Access token", text: $access).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button("Save in Keychain") {
-                        Task {
-                            do {
-                                try await Accounts.shared.useToken(access.trimmingCharacters(in: .whitespacesAndNewlines), for: service)
-                                access = ""
-                                callback.connected = true
-                                callback.error = nil
-                            } catch { callback.error = error.localizedDescription }
-                        }
-                    }.disabled(access.isEmpty || callback.busy)
-                }
-            }
-            if callback.busy { ProgressView() }
-            if let error = callback.error { Text(error).foregroundStyle(.red) }
-        } header: { Text(service.name) }
-        .onAppear { client = service.clientID; callback.connected = service.connected }
-        .sheet(item: $callback.browser, onDismiss: { callback.stop() }) { $0.ignoresSafeArea() }
-        .onDisappear { callback.stop() }
+            }.disabled(access.isEmpty)
+        }
+        .textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
+        .onAppear { client = service.clientID }
     }
 }
 
-private struct AutoTracking: View {
-    let service: Service
-    @State private var enabled = false
+struct DriveSection: View {
+    @State private var flow = SignIn()
+    @State private var connected = Service.drive.connected
+
     var body: some View {
-        Toggle("Send finished chapters", isOn: $enabled)
-            .onAppear { enabled = service.automatic }
-            .onChange(of: enabled) { _, flag in UserDefaults.standard.set(flag, forKey: service.key + ".auto") }
+        Section {
+            if connected {
+                Label("Connected", image: .checkCircle).foregroundStyle(.green)
+                Button("Disconnect", role: .destructive) { Task { await flow.run(.drive) { try await Accounts.shared.signOut(.drive) } } }
+            } else if Service.drive.clientID.isEmpty { ManualSignIn(service: .drive, flow: flow).buttonStyle(.borderless) }
+            else {
+                Button("Sign in with Google Drive") { flow.begin(.drive) }.disabled(flow.service != nil)
+                if !Service.drive.builtIn {
+                    DisclosureGroup("Sign in with your own client") { ManualSignIn(service: .drive, flow: flow).buttonStyle(.borderless) }
+                }
+            }
+            if flow.service != nil { ProgressView() }
+            if let error = flow.error { Text(error).foregroundStyle(.red) }
+        } header: { Text("Google Drive") }
+        .signInPage(flow).onChange(of: flow.runs) { look() }
     }
+
+    private func look() { connected = Service.drive.connected }
 }

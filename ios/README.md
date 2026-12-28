@@ -90,11 +90,14 @@ A SwiftUI manga reader for iOS 26 and later. The embedded Java VM runs third-par
   manual. The phone reads snapshots, completed exports and subsequent segments, then publishes
   verified format 4 files. It leaves server cleanup to Android. Merged groups and scanlator
   priority remain Android features. Scanlator exclusions set on iOS stay on this device.
-- **More > Settings > Tracking** connects MyAnimeList, AniList, MangaBaka and Comick. Open a title and
-  choose **Tracking** to link a match, refresh progress or send edits. **Send finished chapters**
-  is opt-in per service. Failed updates remain queued on the device until retry or unlinking.
-  Choose a connected service to compare progress for linked entries. Tokens and WebDAV
-  passwords are stored in Keychain.
+- **More > Settings > Tracking** signs in to MyAnimeList, AniList, MangaBaka and Comick. The tracking
+  button of a title opens a card for each account: tap **Add tracking** to find the title there, and the
+  parts of the card to change its status, chapter, score and dates. Entries can be private on AniList and
+  MangaBaka. Finished chapters are sent on their own unless **Update progress after reading** is off, and
+  the same page chooses whether chapters marked as read are sent, asked about or left out. What can't be
+  sent waits on the device, unless the tracker no longer has the entry. **Compare with** a tracker lists
+  the titles where it and the app disagree, and changes only what you choose. Chapters marked as read in
+  **Updates** or **Library** aren't sent. Tokens and WebDAV passwords are stored in Keychain.
 - **More > Settings > Library > Background chapter updates** requests occasional refreshes of saved online titles.
   iOS chooses the timing. Manual refresh remains available in **Updates**.
 - In **Browse**, open an HTTPS source and choose **⋮ > Open in WebView** to complete a website prompt manually.

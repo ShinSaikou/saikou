@@ -13,7 +13,7 @@ struct SettingsScreen: View {
                     link("Library", .collectionsBookmark, "Badges, categories, automatic updates") { LibraryPreferences() }
                     link("Reader", .chromeReaderMode, "Reading mode, display, navigation") { ReaderPreferences() }
                     link("Downloads", .getApp, "Download queue, storage, download ahead") { DownloadPreferences() }
-                    link("Tracking", .sync, "Accounts and progress updates") { TrackingScreen() }
+                    link("Tracking", .sync, "Trackers, progress after reading") { TrackingSettings() }
                     link("Browse", .explore, "Languages, mature sources") { BrowsePreferences() }
                     link("Data", .storage, "Backups, storage usage, cover cache") { StorageScreen() }
                     link("Sync", .cloudSync, "Google Drive or WebDAV, last sync report") { SyncScreen() }

@@ -11,7 +11,7 @@ extension Date {
 }
 
 enum TransferError: LocalizedError {
-    case invalid, tooLarge, incomplete, busy, newer, gap, verify, server(Int), signIn, address, empty, missingClient
+    case invalid, tooLarge, incomplete, busy, newer, gap, verify, server(Int), signIn, address, empty, missingClient, message(String)
 
     var errorDescription: String? {
         switch self {
@@ -27,6 +27,7 @@ enum TransferError: LocalizedError {
         case .address: "Use an HTTPS folder address without a username, password, query or fragment."
         case .empty: "No restorable titles were found."
         case .missingClient: "Enter the OAuth client ID for this service before signing in."
+        case .message(let text): text
         }
     }
 }

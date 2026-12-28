@@ -325,7 +325,7 @@ struct LibraryScreen: View {
     }
 
     private func mark(_ items: [Listing], read: Bool) {
-        for item in items { library.mark(item, item.chapters, read: read, tracks: false) }
+        for item in items { library.mark(item, item.chapters, read: read) }
         selection.clear()
     }
 

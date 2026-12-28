@@ -157,7 +157,7 @@ struct SyncScreen: View {
                 }.pickerStyle(.segmented)
             } footer: { Text("Use the same account and folder as Saikou on Android.") }
             if drive {
-                AccountSection(service: .drive)
+                DriveSection()
             } else {
                 Section {
                     TextField("HTTPS folder URL", text: $address).keyboardType(.URL)

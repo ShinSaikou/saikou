@@ -111,8 +111,7 @@ final class NavigationTests: XCTestCase {
         app.segmentedControls.buttons["Google Drive"].tap()
         back()
         open("Tracking")
-        open("AniList")
-        XCTAssertTrue(app.buttons["Sign in with AniList"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["AniList"].waitForExistence(timeout: 5))
     }
 
     @MainActor
