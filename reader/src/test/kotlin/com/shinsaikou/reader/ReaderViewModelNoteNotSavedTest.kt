@@ -10,11 +10,11 @@ import app.cash.turbine.test
 import com.shinsaikou.data.AndroidDatabaseHandler
 import com.shinsaikou.data.chapter.BookmarkNoteRepositoryImpl
 import com.shinsaikou.domain.chapter.repository.BookmarkNoteRepository
-import com.shinsaikou.i18n.R
 import com.shinsaikou.reader.state.MANGA_ID
 import com.shinsaikou.reader.state.ReaderDialog
 import com.shinsaikou.reader.state.ReaderEffect
 import com.shinsaikou.reader.state.ReaderEvent
+import com.shinsaikou.reader.state.ReaderNotice
 import com.shinsaikou.reader.state.ReaderPhase
 import com.shinsaikou.reader.state.chapter
 import io.kotest.matchers.collections.shouldContainExactly
@@ -117,7 +117,7 @@ class ReaderViewModelNoteNotSavedTest {
         viewModel.send(ReaderEvent.SaveNote(1L, 2, "the letter in chapter 4"))
         advanceUntilIdle()
 
-        messages(viewModel) shouldContainExactly listOf(ReaderEffect.ShowMessage(R.string.note_not_saved_entry_removed))
+        messages(viewModel) shouldContainExactly listOf(ReaderEffect.ShowMessage(ReaderNotice.NOTE_NOT_SAVED_ENTRY_REMOVED))
         handle.get<String>(ReaderIntents.KEY_NOTE_TEXT) shouldBe "the letter in chapter 4"
         handle.get<Long>(ReaderIntents.KEY_NOTE_CHAPTER_ID) shouldBe 1L
         handle.get<Int>(ReaderIntents.KEY_NOTE_PAGE) shouldBe 2
@@ -156,7 +156,7 @@ class ReaderViewModelNoteNotSavedTest {
         advanceUntilIdle()
 
         refusing.removals shouldBe 1
-        messages(viewModel) shouldContainExactly listOf(ReaderEffect.ShowMessage(R.string.note_not_saved_entry_removed))
+        messages(viewModel) shouldContainExactly listOf(ReaderEffect.ShowMessage(ReaderNotice.NOTE_NOT_SAVED_ENTRY_REMOVED))
     }
 
     private fun TestScope.openedOnChapterOne(

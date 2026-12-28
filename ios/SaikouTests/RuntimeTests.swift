@@ -27,7 +27,7 @@ struct RuntimeTests {
 
     @Test func initializesWithNativeNetworking() async throws {
         let host = try await ExtensionHost.start()
-        try await host.initialize(InitParams(nativeNet: true))
+        try await host.initialize(InitParams(userAgent: HostConfiguration.userAgent))
     }
 
     @Test func throwsTheHostsErrors() async throws {

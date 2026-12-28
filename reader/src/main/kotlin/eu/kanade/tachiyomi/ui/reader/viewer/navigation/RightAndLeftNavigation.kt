@@ -1,7 +1,7 @@
 // Vendored from upstream v0.20.4: app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/navigation/RightAndLeftNavigation.kt (modified: yes)
 package eu.kanade.tachiyomi.ui.reader.viewer.navigation
 
-import android.graphics.RectF
+import com.shinsaikou.reader.viewer.TapLayout
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
 
 /**
@@ -16,14 +16,5 @@ import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
  */
 class RightAndLeftNavigation : ViewerNavigation() {
 
-    override var regionList: List<Region> = listOf(
-        Region(
-            rectF = RectF(0f, 0f, 0.33f, 1f),
-            type = NavigationRegion.LEFT,
-        ),
-        Region(
-            rectF = RectF(0.66f, 0f, 1f, 1f),
-            type = NavigationRegion.RIGHT,
-        ),
-    )
+    override var regionList: List<Region> = regionsOf(TapLayout.RIGHT_AND_LEFT)
 }

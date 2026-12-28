@@ -320,7 +320,7 @@ private fun ReaderEffects(
                     is ReaderEffect.NotifySplitInserted -> holder.viewer?.onSplitInserted(effect.page)
                     ReaderEffect.PageChangedFlash -> displayRefreshHost.flash()
                     ReaderEffect.TrimViewer -> holder.viewer?.trimMemory()
-                    is ReaderEffect.ShowMessage -> messages.show(resources.getString(effect.res))
+                    is ReaderEffect.ShowMessage -> messages.show(resources.getString(effect.notice.stringRes))
                     is ReaderEffect.ShowReadingMode -> {
                         readingModeToast?.cancel()
                         readingModeToast = context.toast(resources.getString(effect.mode.stringRes))
@@ -331,7 +331,7 @@ private fun ReaderEffects(
                         // Why the reader closed, in the words every other screen uses for the failure
                         // (ruling R67), unless the reducer named its own reason.
                         effect.error?.let {
-                            messages.show(effect.message?.let(resources::getString) ?: ErrorKeyText.of(resources, it))
+                            messages.show(effect.message?.let { notice -> resources.getString(notice.stringRes) } ?: ErrorKeyText.of(resources, it))
                         }
                         // Guarded because finish() is what sends ReaderEvent.Finishing: calling it on
                         // an activity that is already finishing is how this became an infinite loop

@@ -1,0 +1,27 @@
+# How the Java VM (Eclipse OpenJ9) runs the engine. One option per line; the app adds the class path,
+# the heap's limit and the folders, and fills in ${cacheDir}.
+#
+# iOS lets no app write code and then run it, so there is no compiler: bytecode is interpreted.
+-Xint
+-Xnojit
+-Xnoaot
+# Extensions went through Android's optimizer, whose output Android accepts and this check doesn't.
+-Xverify:none
+# The usual collector. A start fills some 30 MB, and growing there from the default 8 MB took ten full
+# collections in the first two seconds.
+-Xgcpolicy:gencon
+-Xms40m
+-Xmns8m
+-Xmnx16m
+# One thread per core only makes them wait for each other.
+-Xgcthreads2
+# Both need files and semaphores shared between processes, which an app can't have.
+-Xshareclasses:none
+-Dcom.ibm.tools.attach.enable=no
+# Crash signals belong to iOS, which writes the report. The VM shares the app's process, and would
+# otherwise turn a crash anywhere in the app into a file of its own and a silent exit.
+-Xrs:sync
+-Xdump:directory=${cacheDir}
+-Xdump:system:none
+-Xdump:heap:none
+-Xtrace:none

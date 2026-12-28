@@ -24,17 +24,19 @@ tasks.register<Delete>("clean") {
 
 // Contract 01, section 1.2. Keep this map identical to the table there.
 val allowedProjectDeps: Map<String, Set<String>> = mapOf(
-    ":core:common" to emptySet(),
+    ":core:model" to emptySet(),
+    ":core:reader" to setOf(":core:model"),
+    ":core:common" to setOf(":core:model"),
     ":core:archive" to setOf(":core:common"),
     ":core:metadata" to setOf(":core:common"),
-    ":source-contract" to emptySet(),
+    ":source-contract" to setOf(":core:model"),
     ":i18n" to emptySet(),
     ":presentation-core" to setOf(":core:common", ":i18n", ":domain"),
     ":domain" to setOf(":core:common", ":source-contract"),
     ":data" to setOf(":core:common", ":source-contract", ":domain"),
     ":sources:local" to setOf(":core:common", ":core:archive", ":core:metadata", ":source-contract", ":domain", ":i18n"),
     ":backup" to setOf(":core:common", ":source-contract", ":domain", ":data", ":tracking", ":library-update", ":i18n"),
-    ":reader" to setOf(":core:common", ":core:archive", ":source-contract", ":domain", ":presentation-core", ":i18n"),
+    ":reader" to setOf(":core:reader", ":core:common", ":core:archive", ":source-contract", ":domain", ":presentation-core", ":i18n"),
     ":downloads" to setOf(":core:common", ":core:archive", ":core:metadata", ":source-contract", ":domain"),
     ":library-update" to setOf(":core:common", ":source-contract", ":domain", ":i18n"),
     ":sync" to setOf(":core:common", ":domain"),

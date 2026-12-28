@@ -33,6 +33,14 @@ Some vendored files carry their own notices, which are kept as found:
   - extensions/.../RxCoroutineBridge.kt: from TachiyomiEH/SY, Apache License, Version 2.0.
 
 
+The Java VM on iOS
+------------------
+
+ios/vm holds the scripts and patches that build Eclipse OpenJ9 for iOS. They come from the Oneechan
+runtime (https://github.com/leros1337/oneechan-runtime) and were changed for Saikou. They are under
+the Mozilla Public License, Version 2.0 (ios/vm/LICENSE); ios/vm/README.md has the details.
+
+
 Libraries
 ---------
 
@@ -40,4 +48,5 @@ The image utilities (format sniffing, page splitting and rotation, background de
 hardware bitmap limits) are published separately as saikou-image
 (https://github.com/ShinSaikou/saikou-image), under the Apache License, Version 2.0, with its own
 NOTICE. Other dependencies are resolved by Gradle and keep their own licenses; their coordinates
-are listed in gradle/libs.versions.toml.
+are listed in gradle/libs.versions.toml. The iOS app carries the licenses of the libraries in its
+extension engine (ios/engine/notices) and of its Java VM.

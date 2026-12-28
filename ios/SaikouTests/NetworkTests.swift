@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 @_spi(Testing) import SaikouRuntime
 import Testing
 
@@ -13,7 +14,7 @@ private let sourceLang = environment["SAIKOU_TEST_LANG"] ?? "en"
 private let networkTestsOn = !repoIndexURL.isEmpty && !packageName.isEmpty
 
 /// The reader's path against a real source, over the network: repo, install, popular, details,
-/// pages, an image, and a cancelled image. Runs only when SAIKOU_TEST_REPO_URL and
+/// pages, the first and the last image, and a cancelled image. Runs only when SAIKOU_TEST_REPO_URL and
 /// SAIKOU_TEST_PACKAGE are set.
 @Suite(.serialized, .enabled(if: networkTestsOn, "set SAIKOU_TEST_REPO_URL and SAIKOU_TEST_PACKAGE"), .timeLimit(.minutes(10)))
 struct NetworkTests {
@@ -24,6 +25,15 @@ struct NetworkTests {
         let size = try #require(attributes[.size] as? Int64)
         #expect(size > 0)
         #expect(size == walk.image.size)
+        // The last page too: sources that put pages back together or write their own often do it there.
+        for (name, image) in [("first", walk.image), ("last", walk.last)] {
+            let file = URL(filePath: image.path)
+            let data = try Data(contentsOf: file)
+            let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+            let decoded = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil), "the \(name) page decodes")
+            print("NETWORK \(name) page: \(decoded.width)x\(decoded.height)")
+            Attachment.record(data, named: "\(name)-page.\(file.pathExtension.isEmpty ? "img" : file.pathExtension)")
+        }
         for (step, seconds) in walk.times {
             print("NETWORK \(step.padding(toLength: 22, withPad: " ", startingAt: 0)) \(String(format: "%6.2f", seconds)) s")
         }
@@ -79,6 +89,7 @@ actor SourceWalk {
         var sourceId: String
         var pages: [Page]
         var image: ImageFile
+        var last: ImageFile
         var times: [(String, Double)]
     }
 
@@ -101,7 +112,7 @@ actor SourceWalk {
         }
 
         let host = try await ExtensionHost.start()
-        try await host.initialize(InitParams(nativeNet: true))
+        try await host.initialize(InitParams(userAgent: HostConfiguration.userAgent))
         // Start clean: an earlier run on this simulator left the repo and the extension behind.
         if try await host.installedExtensions().contains(where: { $0.pkgName == packageName }) {
             try await measure("ext.uninstall (old)") { try await host.uninstall(pkgName: packageName) }
@@ -151,7 +162,10 @@ actor SourceWalk {
             guard let first = pages.first else { continue }
             let image = try await measure("source.fetchImage") { try await host.fetchImage(PageParams(sourceId: source.id, page: first)) }
             print("NETWORK \(source.name) (\(source.lang)): \(popular.mangas.count) entries; \(update.manga.title): \(update.chapters.count) chapters, \(pages.count) pages; image \(image.mimeType ?? "?") \(image.size) bytes")
-            return Result(sourceId: source.id, pages: pages, image: image, times: times)
+            let last = try await measure("source.fetchImage last") {
+                try await host.fetchImage(PageParams(sourceId: source.id, page: pages[pages.count - 1]))
+            }
+            return Result(sourceId: source.id, pages: pages, image: image, last: last, times: times)
         }
         throw HostError(code: .notFound, message: "None of the first popular entries had pages")
     }

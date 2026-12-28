@@ -10,6 +10,10 @@ android {
     buildFeatures {
         viewBinding = true // the vendored viewer Views inflate their layouts through ViewBinding
     }
+    // The fakes of :core:reader's tests, one copy for both modules.
+    sourceSets {
+        named("test") { kotlin.directories.add("../core/reader/src/commonTestFakes/kotlin") }
+    }
     testOptions {
         // Contract 07 part 2 section 9.1, for the same reason :domain and :core:common have it:
         // ReaderLayerPaintTest touches android.graphics.Paint and ColorMatrix, and ReaderIntentsTest
@@ -19,6 +23,7 @@ android {
 }
 
 dependencies {
+    api(project(":core:reader"))
     implementation(project(":core:common"))
     implementation(project(":core:archive"))
     implementation(project(":source-contract"))

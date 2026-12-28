@@ -137,9 +137,7 @@ class WebtoonViewer(val host: ViewerHost, val isContinuous: Boolean = true) : Vi
                     if (dy < 0) {
                         val firstIndex = layoutManager.findFirstVisibleItemPosition()
                         val firstItem = adapter.items.getOrNull(firstIndex)
-                        if (firstItem is ChapterTransition.Prev && firstItem.to != null) {
-                            host.requestPreloadChapter(firstItem.to)
-                        }
+                        (firstItem as? ChapterTransition.Prev)?.to?.let(host::requestPreloadChapter)
                     }
 
                     val lastIndex = layoutManager.findLastEndVisibleItemPosition()

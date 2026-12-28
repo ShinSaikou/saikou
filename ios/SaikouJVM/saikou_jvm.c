@@ -1,8 +1,8 @@
 // Saikou: JNI shim between the app and the embedded extension host (see saikou_jvm.h).
 //
-// The host's bridge class declares four natives (complete, emit, fetch, fetchCancel), registered
-// here with RegisterNatives, and three static entry points (start, call, fetchResult) that this
-// file calls.
+// The host's bridge class declares four natives for its traffic (complete, emit, fetch, fetchCancel),
+// registered here with RegisterNatives, the ones in saikou_natives.m, and three static entry points
+// (start, call, fetchResult) that this file calls.
 //
 // Threads:
 // - One boot thread (8 MB stack) creates the VM, registers the natives and calls start(config),
@@ -16,6 +16,7 @@
 // - Other threads that call sk_jvm_call attach themselves once, as daemons, and detach when they
 //   exit.
 #include "saikou_jvm.h"
+#include "saikou_natives.h"
 
 #include <jni.h>
 
@@ -368,7 +369,8 @@ static int bind_bridge(JNIEnv *env, char *error, size_t size) {
         {"fetch", "(J[B[B)V", (void *)native_fetch},
         {"fetchCancel", "(J)V", (void *)native_fetch_cancel},
     };
-    if ((*env)->RegisterNatives(env, bridge, natives, (jint)(sizeof natives / sizeof natives[0])) != JNI_OK) {
+    if ((*env)->RegisterNatives(env, bridge, natives, (jint)(sizeof natives / sizeof natives[0])) != JNI_OK ||
+        sk_register_natives(env, bridge) != JNI_OK) {
         clear_exception(env, thrown, sizeof thrown);
         fail(error, size, "RegisterNatives failed on %s: %s", bridge_name, thrown);
         return 0;

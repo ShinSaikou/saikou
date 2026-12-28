@@ -7,6 +7,8 @@ import android.graphics.RectF
 import androidx.annotation.StringRes
 import com.shinsaikou.domain.preferences.TappingInvertMode
 import com.shinsaikou.i18n.R
+import com.shinsaikou.reader.viewer.TapAction
+import com.shinsaikou.reader.viewer.TapLayout
 import eu.kanade.tachiyomi.util.lang.invert
 
 abstract class ViewerNavigation {
@@ -36,6 +38,20 @@ abstract class ViewerNavigation {
     var invertMode: TappingInvertMode = TappingInvertMode.NONE
 
     protected abstract var regionList: List<Region>
+
+    /** Fresh. The zones themselves are shared with the iOS reader. */
+    protected fun regionsOf(layout: TapLayout): List<Region> = layout.zones.map { zone ->
+        Region(
+            rectF = RectF(zone.left, zone.top, zone.right, zone.bottom),
+            type = when (zone.action) {
+                TapAction.MENU -> NavigationRegion.MENU
+                TapAction.PREV -> NavigationRegion.PREV
+                TapAction.NEXT -> NavigationRegion.NEXT
+                TapAction.LEFT -> NavigationRegion.LEFT
+                TapAction.RIGHT -> NavigationRegion.RIGHT
+            },
+        )
+    }
 
     /** Returns regions with applied inversion. */
     fun getRegions(): List<Region> {

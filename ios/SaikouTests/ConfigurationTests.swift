@@ -23,7 +23,7 @@ struct ConfigurationTests {
         let configuration = try HostConfiguration.bundled()
         let files = FileManager.default
         #expect(files.fileExists(atPath: configuration.javaHome.appending(path: "lib/modules").path(percentEncoded: false)))
-        #expect(files.fileExists(atPath: configuration.javaHome.appending(path: "lib/oneechan-jvm.options").path(percentEncoded: false)))
+        #expect(files.fileExists(atPath: configuration.optionsFile.path(percentEncoded: false)))
         #expect(files.fileExists(atPath: configuration.classPath.path(percentEncoded: false)))
         #expect(configuration.dataDir.path(percentEncoded: false).contains("/Library/Application Support/Runtime"))
         #expect(configuration.cacheDir.path(percentEncoded: false).contains("/Library/Caches/Runtime"))

@@ -16,7 +16,6 @@ import com.shinsaikou.domain.download.DownloadedChapters
 import com.shinsaikou.domain.manga.model.MangaNotFoundException
 import com.shinsaikou.domain.manga.interactor.SetMangaViewerFlags
 import com.shinsaikou.domain.preferences.ReaderPreferences
-import com.shinsaikou.i18n.R
 import com.shinsaikou.reader.bench.ReaderBenchHooks
 import com.shinsaikou.reader.memory.MemoryInfoProvider
 import com.shinsaikou.reader.memory.ReaderMemoryGuard
@@ -33,10 +32,12 @@ import com.shinsaikou.reader.state.ProgressCommitter
 import com.shinsaikou.reader.state.ReaderEffect
 import com.shinsaikou.reader.state.ReaderEntries
 import com.shinsaikou.reader.state.ReaderEvent
+import com.shinsaikou.reader.state.ReaderNotice
 import com.shinsaikou.reader.state.ReaderSession
 import com.shinsaikou.reader.state.ReaderState
 import com.shinsaikou.reader.state.ReaderStateMachine
 import com.shinsaikou.reader.state.SessionFilters
+import com.shinsaikou.reader.state.build
 import com.shinsaikou.source.SourceIds
 import com.shinsaikou.source.SourceManager
 import dev.zacsweers.metro.Assisted
@@ -347,7 +348,7 @@ class ReaderViewModel @AssistedInject constructor(
                     reopenNote?.let { dialog -> send(ReaderEvent.ShowDialog(dialog)) }
                 }
                 .onFailure { error ->
-                    val message = R.string.reader_chapter_gone.takeIf { error is ChapterGoneException }
+                    val message = ReaderNotice.CHAPTER_GONE.takeIf { error is ChapterGoneException }
                     send(ReaderEvent.SessionFailed(error, message))
                 }
             loaded.getOrNull()?.let {
@@ -799,7 +800,7 @@ class ReaderViewModel @AssistedInject constructor(
             savedState[ReaderIntents.KEY_NOTE_PAGE] = pageIndex
             savedState[ReaderIntents.KEY_NOTE_TEXT] = text
         }
-        _effects.trySend(ReaderEffect.ShowMessage(R.string.note_not_saved_entry_removed))
+        _effects.trySend(ReaderEffect.ShowMessage(ReaderNotice.NOTE_NOT_SAVED_ENTRY_REMOVED))
     }
 
     /** What a load fetched on the IO dispatcher; [row] is null for a chapter already placed. */

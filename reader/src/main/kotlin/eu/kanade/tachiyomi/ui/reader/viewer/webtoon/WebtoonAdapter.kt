@@ -5,12 +5,12 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
+import com.shinsaikou.reader.viewer.viewerItems
 import eu.kanade.tachiyomi.ui.reader.model.ChapterTransition
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
-import eu.kanade.tachiyomi.ui.reader.viewer.calculateChapterGap
 
 /**
  * RecyclerView Adapter used by this [viewer] to where [ViewerChapters] updates are posted.
@@ -27,7 +27,8 @@ import eu.kanade.tachiyomi.ui.reader.viewer.calculateChapterGap
  *
  * Also modified: [lastChapters] is remembered so `WebtoonViewer.onSplitInserted` can re-issue the
  * same window and let `DiffUtil` insert the tall-strip parts in place; and a [SIDE_PADDING] change
- * re-applies a page's margins without loading its image again.
+ * re-applies a page's margins without loading its image again. The items come from [viewerItems],
+ * which the pagers and the iOS reader share.
  */
 class WebtoonAdapter(val viewer: WebtoonViewer) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
@@ -51,36 +52,8 @@ class WebtoonAdapter(val viewer: WebtoonViewer) : RecyclerView.Adapter<RecyclerV
      */
     fun setChapters(chapters: ViewerChapters, forceTransition: Boolean) {
         lastChapters = chapters
-        val newItems = mutableListOf<Any>()
-
-        // Forces chapter transition if there is missing chapters
-        val prevHasMissingChapters = calculateChapterGap(chapters.currChapter, chapters.prevChapter) > 0
-        val nextHasMissingChapters = calculateChapterGap(chapters.nextChapter, chapters.currChapter) > 0
-
-        // Add previous chapter pages and transition.
-        chapters.prevChapter?.pages?.let(newItems::addAll)
-
-        // Skip transition page if the chapter is loaded & current page is not a transition page
-        if (prevHasMissingChapters || forceTransition || chapters.prevChapter?.state !is ReaderChapter.State.Loaded) {
-            newItems.add(ChapterTransition.Prev(chapters.currChapter, chapters.prevChapter))
-        }
-
-        // Add current chapter.
-        val currPages = chapters.currChapter.pages
-        if (currPages != null) {
-            newItems.addAll(currPages)
-        }
-
         currentChapter = chapters.currChapter
-
-        // Add next chapter transition and pages.
-        if (nextHasMissingChapters || forceTransition || chapters.nextChapter?.state !is ReaderChapter.State.Loaded) {
-            newItems.add(ChapterTransition.Next(chapters.currChapter, chapters.nextChapter))
-        }
-
-        chapters.nextChapter?.pages?.let(newItems::addAll)
-
-        updateItems(newItems)
+        updateItems(viewerItems(chapters, forceTransition).items)
     }
 
     private fun updateItems(newItems: List<Any>) {

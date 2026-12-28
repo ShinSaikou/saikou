@@ -46,17 +46,6 @@
         }
       }
     },
-    "Chapters you read will show here.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chapters you read will show here."
-          }
-        }
-      }
-    },
     "Elapsed": {
       "extractionState": "manual",
       "localizations": {
@@ -200,17 +189,6 @@
         }
       }
     },
-    "New chapters of your entries will show here.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New chapters of your entries will show here."
-          }
-        }
-      }
-    },
     "Protocol version": {
       "extractionState": "manual",
       "localizations": {
@@ -240,17 +218,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Running"
-          }
-        }
-      }
-    },
-    "Sources and extensions will show here.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sources and extensions will show here."
           }
         }
       }
@@ -317,17 +284,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "WebView"
-          }
-        }
-      }
-    },
-    "Your library will show here.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your library will show here."
           }
         }
       }

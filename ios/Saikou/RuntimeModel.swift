@@ -23,6 +23,16 @@ final class RuntimeModel {
     private(set) var host: ExtensionHost?
     private var starting = false
 
+    // A transfer can start before cold launch finishes. Give it the same short
+    // startup window as a background update, then allow an offline library transfer.
+    func readyHost() async -> ExtensionHost? {
+        for _ in 0..<40 {
+            guard starting, host == nil, !Task.isCancelled else { break }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return host
+    }
+
     /// Starts the runtime unless it runs or is starting.
     func start() {
         if starting || host != nil { return }
@@ -33,8 +43,6 @@ final class RuntimeModel {
             do {
                 let host = try await ExtensionHost.start()
                 let hello = try await host.hello()
-                // Extension HTTP goes through the app's URLSession.
-                try await host.initialize(InitParams(nativeNet: true))
                 self.host = host
                 state = .running(Running(bootDuration: host.bootDuration, hello: hello))
             } catch {

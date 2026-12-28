@@ -6,12 +6,12 @@ import android.view.ViewGroup
 import com.shinsaikou.reader.viewer.PageSpread
 import com.shinsaikou.reader.viewer.PagerSpreadHolder
 import com.shinsaikou.reader.viewer.spreadItems
+import com.shinsaikou.reader.viewer.viewerItems
 import eu.kanade.tachiyomi.ui.reader.model.ChapterTransition
 import eu.kanade.tachiyomi.ui.reader.model.InsertPage
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
-import eu.kanade.tachiyomi.ui.reader.viewer.calculateChapterGap
 import eu.kanade.tachiyomi.widget.ViewPagerAdapter
 import tachiyomi.core.common.util.system.logcat
 
@@ -72,29 +72,11 @@ class PagerViewerAdapter(private val viewer: PagerViewer) : ViewPagerAdapter() {
      */
     fun setChapters(chapters: ViewerChapters, forceTransition: Boolean) {
         lastChapters = chapters
-        val newItems = mutableListOf<Any>()
-
-        // Forces chapter transition if there is missing chapters
-        val prevHasMissingChapters = calculateChapterGap(chapters.currChapter, chapters.prevChapter) > 0
-        val nextHasMissingChapters = calculateChapterGap(chapters.nextChapter, chapters.currChapter) > 0
-
-        // Add previous chapter pages and transition
-        chapters.prevChapter?.pages?.let { newItems.addAll(itemsOf(it)) }
-
-        // Skip transition page if the chapter is loaded & current page is not a transition page
-        if (prevHasMissingChapters || forceTransition || chapters.prevChapter?.state !is ReaderChapter.State.Loaded) {
-            newItems.add(ChapterTransition.Prev(chapters.currChapter, chapters.prevChapter))
-        }
-
         var insertPageLastPage: InsertPage? = null
 
-        // Add current chapter.
-        val currPages = chapters.currChapter.pages
-        if (currPages != null && viewer.showsTwoPages) {
-            newItems.addAll(itemsOf(currPages))
-        } else if (currPages != null) {
+        val built = viewerItems(chapters, forceTransition, ::itemsOf) { currPages ->
+            if (viewer.showsTwoPages) return@viewerItems itemsOf(currPages)
             val pages = currPages.toMutableList()
-
             val lastPage = pages.last()
 
             // Insert preprocessed pages into current page list, only this chapter's (upstream
@@ -109,25 +91,11 @@ class PagerViewerAdapter(private val viewer: PagerViewer) : ViewPagerAdapter() {
                     val after = pages.indexOfLast { it.index == page.index }
                     if (after >= 0) pages.add(after + 1, page)
                 }
-
-            newItems.addAll(pages)
+            pages
         }
-
+        val newItems = built.items.toMutableList()
         currentChapter = chapters.currChapter
-
-        // Add next chapter transition and pages.
-        nextTransition = ChapterTransition.Next(chapters.currChapter, chapters.nextChapter)
-            .also {
-                if (
-                    nextHasMissingChapters ||
-                    forceTransition ||
-                    chapters.nextChapter?.state !is ReaderChapter.State.Loaded
-                ) {
-                    newItems.add(it)
-                }
-            }
-
-        chapters.nextChapter?.pages?.let { newItems.addAll(itemsOf(it)) }
+        nextTransition = built.nextTransition
 
         // Resets double-page splits, else insert pages get misplaced
         items.filterIsInstance<InsertPage>().also { items.removeAll(it) }

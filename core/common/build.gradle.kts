@@ -16,6 +16,7 @@ android {
 }
 
 dependencies {
+    api(project(":core:model"))
     api(libs.bundles.kotlinx.coroutines)
     api(libs.bundles.okhttp)
     api(libs.bundles.serialization)

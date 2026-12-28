@@ -101,6 +101,7 @@ or unknown value fails the configuration rather than turning signing on.
 | `:sync` | Google Drive sync |
 | `:tracking` | MyAnimeList, AniList, MangaBaka and Comick |
 | `:presentation-core` | shared Compose components and themes |
+| `:core:model`, `:core:reader` | entries, chapters and the reader's logic, shared by the Android and iOS apps |
 | `:core:common`, `:core:archive`, `:core:metadata` | shared plumbing, archives, ComicInfo |
 | `:i18n` | string resources |
 | `:bench` | macrobenchmarks |

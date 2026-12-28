@@ -45,6 +45,6 @@ interface ReadChapterCleanup {
 
     companion object {
         /** Upstream's last choice, "Fifth to last read chapter": the finished chapter and four before it. */
-        const val MAX_SLOT = 4
+        const val MAX_SLOT = MAX_READ_BACK_SLOT
     }
 }

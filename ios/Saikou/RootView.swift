@@ -1,78 +1,136 @@
+import SaikouRuntime
 import SwiftUI
 
-enum AppTab: Hashable {
-    case library, updates, history, browse, more
-}
+enum AppTab: String, CaseIterable {
+    case library = "Library", updates = "Updates", history = "History", browse = "Browse", more = "More"
 
-/// The app's sections: a tab bar on iPhone, a sidebar on iPad.
-struct RootView: View {
-    @State private var tab: AppTab = LaunchOptions.opensRuntimeStatus ? .more : .library
-
-    var body: some View {
-        TabView(selection: $tab) {
-            Tab("Library", systemImage: "books.vertical", value: AppTab.library) {
-                PlaceholderScreen(title: "Library", message: "Your library will show here.")
-            }
-            Tab("Updates", systemImage: "bell", value: AppTab.updates) {
-                PlaceholderScreen(title: "Updates", message: "New chapters of your entries will show here.")
-            }
-            Tab("History", systemImage: "clock.arrow.circlepath", value: AppTab.history) {
-                PlaceholderScreen(title: "History", message: "Chapters you read will show here.")
-            }
-            Tab("Browse", systemImage: "safari", value: AppTab.browse) {
-                PlaceholderScreen(title: "Browse", message: "Sources and extensions will show here.")
-            }
-            Tab("More", systemImage: "ellipsis.circle", value: AppTab.more) {
-                MoreScreen()
-            }
-        }
-        .tabViewStyle(.sidebarAdaptable)
+    func icon(selected: Bool) -> String {
+        "Tab" + rawValue + (selected && self != .more ? "Selected" : "")
     }
 }
 
-/// A section that has no screen yet.
-struct PlaceholderScreen: View {
-    let title: LocalizedStringResource
-    let message: LocalizedStringResource
+struct RootView: View {
+    @Environment(Library.self) private var library
+    @Environment(\.palette) private var colors
+    @Environment(Catalog.self) private var catalog
+    @Environment(RuntimeModel.self) private var runtime
+    @AppStorage("showBadges") private var showBadges = true
+    @AppStorage("lastUpdatesSeen") private var seen = 0.0
+    @Environment(\.horizontalSizeClass) private var size
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var typing = false
+    @State private var tab: AppTab = LaunchOptions.opensRuntimeStatus ? .more : .library
+    @State private var opensRuntime = LaunchOptions.opensRuntimeStatus
+    @Namespace private var selection
 
     var body: some View {
         NavigationStack {
-            Text(message)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .navigationTitle(Text(title))
+            Group {
+                if size == .regular {
+                    HStack(spacing: 0) {
+                        VStack(spacing: 14) { destinations }.frame(width: 92).frame(maxHeight: .infinity)
+                            .background(colors.bar.ignoresSafeArea())
+                        pages
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        pages
+                        // The keyboard would push it up, onto the little room that is left.
+                        if !typing {
+                            HStack(spacing: 0) { destinations }.padding(.vertical, 10)
+                                .background(colors.bar.ignoresSafeArea(edges: .bottom))
+                        }
+                    }
+                }
+            }
+            .screenSurface()
+            .navigationDestination(isPresented: $opensRuntime) { RuntimeStatusScreen() }
         }
+        .task(id: runtime.host != nil) {
+            guard let host = runtime.host else { return }
+            let events = host.events
+            if !catalog.loaded { try? await catalog.reload(host) }
+            for await event in events where event == .extensionsChanged { try? await catalog.reload(host) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
+        .onChange(of: tab) { old, new in
+            if old == .updates || new == .updates { seen = Date.now.timeIntervalSince1970 }
+        }
+        .alert("Saikou", isPresented: Binding(get: { library.error != nil }, set: { if !$0 { library.error = nil } })) {
+            Button("OK") { library.error = nil }
+        } message: { Text(library.error ?? "") }
+    }
+
+    private var pages: some View {
+        TabView(selection: $tab) {
+            Tab(value: AppTab.library) { LibraryScreen { tab = .browse }.toolbar(.hidden, for: .tabBar) }
+            Tab(value: AppTab.updates) { UpdatesScreen().toolbar(.hidden, for: .tabBar) }
+            Tab(value: AppTab.history) { HistoryScreen().toolbar(.hidden, for: .tabBar) }
+            Tab(value: AppTab.browse) { BrowseScreen().toolbar(.hidden, for: .tabBar) }
+            Tab(value: AppTab.more) { MoreScreen().toolbar(.hidden, for: .tabBar) }
+        }
+        .background(colors.surface)
+    }
+
+    private func badge(_ item: AppTab) -> Int {
+        guard showBadges else { return 0 }
+        switch item {
+        case .updates where tab != .updates:
+            return library.listings.values.reduce(0) { count, listing in
+                guard listing.added != nil else { return count }
+                if listing.excludedScanlators != nil {
+                    return count + listing.chapters.count {
+                        listing.includesGroup($0) && (listing.updates[$0.url]?.timeIntervalSince1970 ?? 0) > seen
+                    }
+                }
+                return count + listing.updates.values.count { $0.timeIntervalSince1970 > seen }
+            }
+        case .browse: return catalog.installed.count(where: \.hasUpdate)
+        default: return 0
+        }
+    }
+
+    private var destinations: some View {
+        ForEach(AppTab.allCases, id: \.self) { item in
+            let active = tab == item
+            let count = badge(item)
+            Button {
+                tab = item
+            } label: {
+                VStack(spacing: 4) {
+                    Image(item.icon(selected: active))
+                        .renderingMode(.template)
+                        .flipsForRightToLeftLayoutDirection(item == .library)
+                        .foregroundStyle(active ? colors.onSelection : colors.muted)
+                        .frame(maxWidth: 58, minHeight: 32)
+                        .background {
+                            if active { Capsule().fill(colors.selection).matchedGeometryEffect(id: "tab", in: selection) }
+                        }
+                        .overlay(alignment: .topTrailing) {
+                            if count > 0 {
+                                Text(count > 99 ? "99+" : String(count)).font(.caption2.bold())
+                                    .foregroundStyle(colors.onUnread).padding(.horizontal, 4)
+                                    .frame(minWidth: 17, minHeight: 17).background(colors.unread, in: Capsule())
+                            }
+                        }
+                    Text(item.rawValue)
+                        .font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
+                        .foregroundStyle(active ? colors.accent : colors.muted)
+                }
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(item.rawValue)
+            .accessibilityValue(count > 0 ? "\(count) updates" : "")
+            .accessibilityIdentifier("tab." + item.rawValue)
+            .accessibilityAddTraits(active ? .isSelected : [])
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.21), value: tab)
     }
 }
 
-enum MoreRoute: Hashable {
-    case runtime
-}
-
-struct MoreScreen: View {
-    @State private var path: [MoreRoute] = LaunchOptions.opensRuntimeStatus ? [.runtime] : []
-
-    var body: some View {
-        NavigationStack(path: $path) {
-            List {
-                NavigationLink(value: MoreRoute.runtime) {
-                    Label("Extension runtime", systemImage: "cpu")
-                }
-            }
-            .navigationTitle("More")
-            .navigationDestination(for: MoreRoute.self) { route in
-                switch route {
-                case .runtime: RuntimeStatusScreen()
-                }
-            }
-        }
-    }
-}
-
-/// Launch arguments for checking a screen without tapping to it, such as
-/// `-SaikouOpenRuntimeStatus YES` (read through the arguments domain of UserDefaults).
 enum LaunchOptions {
     static var opensRuntimeStatus: Bool {
         UserDefaults.standard.bool(forKey: "SaikouOpenRuntimeStatus")

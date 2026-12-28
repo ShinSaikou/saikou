@@ -31,9 +31,11 @@ androidx-test-uiautomator = "2.4.0"
 androidx-viewPager = "1.1.0"
 androidx-webkit = "1.16.0"
 androidx-work = "2.11.2"
+apksig = "9.4.0"
 archive = "1.1.6"
 coil = "3.6.2"
 conscrypt = "2.6.1"
+dex2jar = "2.4.38"
 directionalViewPager = "1.0.0"
 diskLruCache = "2.0.2"
 injekt = "91edab2317"
@@ -55,6 +57,7 @@ okio = "3.18.1"
 photoView = "2.3.0"
 quickJs = "547f5b1597"
 reorderable = "3.1.0"
+rhino = "1.9.3"
 rxAndroid = "1.2.1"
 rxJava = "1.3.8"
 sqldelight = "2.3.2"
@@ -113,12 +116,14 @@ androidx-viewPager = { module = "androidx.viewpager:viewpager", version.ref = "a
 androidx-webkit = { module = "androidx.webkit:webkit", version.ref = "androidx-webkit" }
 androidx-work = { module = "androidx.work:work-runtime", version.ref = "androidx-work" }
 androidx-work-testing = { module = "androidx.work:work-testing", version.ref = "androidx-work" }
+apksig = { module = "com.android.tools.build:apksig", version.ref = "apksig" }
 archive = { module = "me.zhanghai.android.libarchive:library", version.ref = "archive" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-core = { module = "io.coil-kt.coil3:coil", version.ref = "coil" }
 coil-gif = { module = "io.coil-kt.coil3:coil-gif", version.ref = "coil" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 conscrypt = { module = "org.conscrypt:conscrypt-android", version.ref = "conscrypt" }
+dex2jar = { module = "de.femtopedia.dex2jar:dex-translator", version.ref = "dex2jar" }
 directionalViewPager = { module = "com.github.tachiyomiorg:DirectionalViewPager", version.ref = "directionalViewPager" }
 diskLruCache = { module = "com.jakewharton:disklrucache", version.ref = "diskLruCache" }
 injekt = { module = "com.github.mihonapp:injekt", version.ref = "injekt" }
@@ -159,6 +164,7 @@ okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
 photoView = { module = "com.github.chrisbanes:PhotoView", version.ref = "photoView" }
 quickJs = { module = "com.github.zhanghai.quickjs-java:quickjs-android", version.ref = "quickJs" }
 reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
+rhino = { module = "org.mozilla:rhino", version.ref = "rhino" }
 rxAndroid = { module = "io.reactivex:rxandroid", version.ref = "rxAndroid" }
 rxJava = { module = "io.reactivex:rxjava", version.ref = "rxJava" }
 sqldelight-androidxDriver = { module = "com.github.mihon.sqldelight-androidx-driver:sqldelight-androidx-driver", version.ref = "sqldelight-androidx-driver" }

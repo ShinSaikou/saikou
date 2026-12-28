@@ -23,6 +23,14 @@ extension ExtensionHost {
         try await call("repo.list")
     }
 
+    public func refreshRepos() async throws -> [String] {
+        struct Refresh: Decodable, Sendable {
+            let failedRepos: [String]
+        }
+        let result: Refresh = try await call("repo.refresh")
+        return result.failedRepos
+    }
+
     /// - Parameter url: the repo's `indexUrl`.
     public func removeRepo(url: String) async throws {
         let _: Empty = try await call("repo.remove", RepoURLParams(url: url))
@@ -49,10 +57,16 @@ extension ExtensionHost {
     /// - Returns: the installed extension.
     /// - Throws: the job's `HostError` when it fails; `CancellationError` when the task is cancelled
     ///   (the host's job keeps running).
-    public func install(_ params: InstallParams, progress: (@Sendable (ExtensionProgress) -> Void)? = nil) async throws -> InstalledExtension {
+    public func install(_ params: InstallParams, updating: Bool = false,
+                        progress: (@Sendable (ExtensionProgress) -> Void)? = nil) async throws -> InstalledExtension {
         // Subscribe first: the job's events can arrive before ext.install returns its id.
         let events = self.events
-        let job = try await startInstall(params)
+        let job: Job
+        if updating {
+            job = try await call("ext.update", PackageParams(pkgName: params.pkgName))
+        } else {
+            job = try await startInstall(params)
+        }
         for await event in events {
             guard case .extensionProgress(let update) = event, update.jobId == job.jobId else { continue }
             progress?(update)
@@ -70,6 +84,11 @@ extension ExtensionHost {
         }
         try Task.checkCancellation()
         throw HostError(code: .internal, message: "The host's events ended during the install of \(params.pkgName)")
+    }
+
+    /// Stops an install or update, which then ends as cancelled.
+    public func cancelInstall(pkgName: String) async throws {
+        let _: Empty = try await call("ext.cancelInstall", PackageParams(pkgName: pkgName))
     }
 
     public func trust(_ params: TrustParams) async throws -> InstalledExtension {
@@ -107,6 +126,16 @@ extension ExtensionHost {
         try await call("source.mangaUpdate", params)
     }
 
+    /// The address of a title's page on its source's website.
+    public func mangaURL(sourceId: String, manga: Manga) async throws -> String {
+        try await call("source.mangaUrl", MangaUpdateParams(sourceId: sourceId, manga: manga))
+    }
+
+    /// The address of a chapter's page on its source's website.
+    public func chapterURL(_ params: ChapterParams) async throws -> String {
+        try await call("source.chapterUrl", params)
+    }
+
     public func pages(_ params: ChapterParams) async throws -> [Page] {
         try await call("source.pages", params)
     }
@@ -114,5 +143,9 @@ extension ExtensionHost {
     /// Downloads a page's image into the host's cache folder.
     public func fetchImage(_ params: PageParams) async throws -> ImageFile {
         try await call("source.fetchImage", params)
+    }
+
+    public func fetchCover(sourceId: String, url: String) async throws -> ImageFile {
+        try await call("source.fetchCover", ["sourceId": sourceId, "url": url])
     }
 }

@@ -25,23 +25,12 @@ public struct Hello: Codable, Hashable, Sendable {
     public var engines: [String: String]
 }
 
-/// `host.init` parameters. Each one left nil keeps the host's current setting.
+/// `host.init` parameters. Left nil, it keeps the host's current setting.
 public struct InitParams: Codable, Hashable, Sendable {
     public var userAgent: String?
-    public var replaceAndroidUserAgents: Bool?
-    public var bypassEnabled: Bool?
-    /// Extension HTTP goes through the app (URLSession).
-    public var nativeNet: Bool?
-    /// The app runs extension WebViews (`webview.*`).
-    public var webView: Bool?
 
-    public init(userAgent: String? = nil, replaceAndroidUserAgents: Bool? = nil, bypassEnabled: Bool? = nil, nativeNet: Bool? = nil,
-                webView: Bool? = nil) {
+    public init(userAgent: String? = nil) {
         self.userAgent = userAgent
-        self.replaceAndroidUserAgents = replaceAndroidUserAgents
-        self.bypassEnabled = bypassEnabled
-        self.nativeNet = nativeNet
-        self.webView = webView
     }
 }
 
@@ -115,6 +104,11 @@ public struct Source: Codable, Hashable, Sendable {
     public var isConfigurable: Bool
     public var contentWarning: ContentWarning
     public var versionId: Int?
+
+    public static func restored(id: Int64, name: String) -> Self {
+        Self(id: String(id), name: name, lang: "", pkgName: "", baseUrl: nil,
+             supportsLatest: false, isConfigurable: false, contentWarning: .mixed, versionId: nil)
+    }
 }
 
 /// `ext.listInstalled` and `ext.trust`.
@@ -132,6 +126,8 @@ public struct InstalledExtension: Codable, Hashable, Sendable {
     public var hasUpdate: Bool
     public var isObsolete: Bool
     public var iconPath: String?
+    /// Why it has no sources, when it could not be loaded.
+    public var problem: String?
     public var sources: [Source]
 }
 
@@ -220,6 +216,22 @@ public struct Manga: Codable, Hashable, Sendable {
     public var initialized: Bool
     /// The extension's own data for this entry; send it back unchanged.
     public var memo: [String: JSONValue]
+
+    public init(url: String, title: String, artist: String? = nil, author: String? = nil,
+                description: String? = nil, genre: String? = nil, status: Int = 0, thumbnailUrl: String? = nil,
+                updateStrategy: String = "ALWAYS_UPDATE", initialized: Bool = true, memo: [String: JSONValue] = [:]) {
+        self.url = url
+        self.title = title
+        self.artist = artist
+        self.author = author
+        self.description = description
+        self.genre = genre
+        self.status = status
+        self.thumbnailUrl = thumbnailUrl
+        self.updateStrategy = updateStrategy
+        self.initialized = initialized
+        self.memo = memo
+    }
 }
 
 public struct Chapter: Codable, Hashable, Sendable {
@@ -231,6 +243,20 @@ public struct Chapter: Codable, Hashable, Sendable {
     public var chapterNumber: Double
     public var scanlator: String?
     public var memo: [String: JSONValue]
+
+    public init(url: String, name: String, dateUpload: Int64 = 0, chapterNumber: Double = -1,
+                scanlator: String? = nil, memo: [String: JSONValue] = [:]) {
+        self.url = url
+        self.name = name
+        self.dateUpload = dateUpload
+        self.chapterNumber = chapterNumber
+        self.scanlator = scanlator
+        self.memo = memo
+    }
+
+    public static func local(filename: String, title: String) -> Self {
+        Self(url: filename, name: title, dateUpload: 0, chapterNumber: 1, scanlator: nil, memo: [:])
+    }
 }
 
 public struct Page: Codable, Hashable, Sendable {
@@ -433,6 +459,8 @@ struct CancelParams: Codable, Sendable {
 public enum HostEvent: Decodable, Hashable, Sendable {
     case extensionProgress(ExtensionProgress)
     case toast(HostToast)
+    /// `ext.changed`: an extension came or went without anyone asking for it just now.
+    case extensionsChanged
     /// Any other event, by name, with its data.
     case other(name: String, data: JSONValue)
 
@@ -445,6 +473,7 @@ public enum HostEvent: Decodable, Hashable, Sendable {
         let name = try container.decode(String.self, forKey: .event)
         switch name {
         case "ext.progress": self = .extensionProgress(try container.decode(ExtensionProgress.self, forKey: .data))
+        case "ext.changed": self = .extensionsChanged
         case "host.toast": self = .toast(try container.decode(HostToast.self, forKey: .data))
         default: self = .other(name: name, data: try container.decodeIfPresent(JSONValue.self, forKey: .data) ?? .null)
         }

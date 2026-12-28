@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.shinsaikou.domain.manga.model.ReaderOrientation
 import com.shinsaikou.domain.manga.model.ReadingMode
 import com.shinsaikou.i18n.R
+import com.shinsaikou.reader.state.ReaderNotice
 import com.shinsaikou.reader.R as ReaderR
 
 /**
@@ -67,4 +68,12 @@ val ReaderOrientation.icon: ImageVector
         ReaderOrientation.LANDSCAPE -> Icons.Default.StayCurrentLandscape
         ReaderOrientation.LOCKED_PORTRAIT -> Icons.Default.ScreenLockPortrait
         ReaderOrientation.LOCKED_LANDSCAPE -> Icons.Default.ScreenLockLandscape
+    }
+
+/** The text of a message the shared reader logic asks for by name. */
+val ReaderNotice.stringRes: Int
+    @StringRes get() = when (this) {
+        ReaderNotice.CHAPTER_LOAD_FAILED -> R.string.reader_chapter_load_error
+        ReaderNotice.CHAPTER_GONE -> R.string.reader_chapter_gone
+        ReaderNotice.NOTE_NOT_SAVED_ENTRY_REMOVED -> R.string.note_not_saved_entry_removed
     }

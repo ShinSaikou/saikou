@@ -1,7 +1,7 @@
 // Vendored from upstream v0.20.4: app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/navigation/LNavigation.kt (modified: yes)
 package eu.kanade.tachiyomi.ui.reader.viewer.navigation
 
-import android.graphics.RectF
+import com.shinsaikou.reader.viewer.TapLayout
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
 
 /**
@@ -16,22 +16,5 @@ import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
  */
 open class LNavigation : ViewerNavigation() {
 
-    override var regionList: List<Region> = listOf(
-        Region(
-            rectF = RectF(0f, 0.33f, 0.33f, 0.66f),
-            type = NavigationRegion.PREV,
-        ),
-        Region(
-            rectF = RectF(0f, 0f, 1f, 0.33f),
-            type = NavigationRegion.PREV,
-        ),
-        Region(
-            rectF = RectF(0.66f, 0.33f, 1f, 0.66f),
-            type = NavigationRegion.NEXT,
-        ),
-        Region(
-            rectF = RectF(0f, 0.66f, 1f, 1f),
-            type = NavigationRegion.NEXT,
-        ),
-    )
+    override var regionList: List<Region> = regionsOf(TapLayout.L_SHAPED)
 }

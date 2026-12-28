@@ -1,32 +1,129 @@
 # Saikou for iPhone and iPad
 
-A SwiftUI app that runs the same extensions as the Android app, in a Java VM embedded in the app.
-This is the first step: the app's shell (Library, Updates, History, Browse and More) and the
-extension runtime behind it. More > Extension runtime shows whether the runtime is running.
+A SwiftUI manga reader for iOS 26 and later. The embedded Java VM runs third-party extensions.
+
+- Use **Library > ⋮ > Import comic** to copy a CBZ, ZIP of images, or unlocked PDF from Files. Removing the
+  imported comic deletes only the app's copy and its reading history.
+- For online reading, go to **Browse > Extensions > ⋮ > Repositories** and enter the address of a
+  repository you trust. Back in Extensions, tap an extension to install it, and trust its signer if
+  asked. Then open its source under **Sources**. The app comes with no repositories or extensions.
+- Search **Browse > Extensions** by extension or source name, package name, website or exact
+  source ID. Separate searches with commas to see matches for any of them. The filter chooses the
+  languages to list. Each row shows its own install, and can be cancelled or tried again.
+- Hold a title, a chapter, an update or a history row to select it. Holding another one also selects
+  what lies between them. The bar then has what can be done with the selection.
+- Open a title to save it to Library or read a chapter. Tap the circle on a chapter to download it, or
+  swipe the chapter to bookmark it or mark it as read. **More > Settings > Library** chooses what the
+  swipes do. **More > Download queue** pauses downloads and tries failed ones again. Two chapters can
+  download at a time, on Wi-Fi only unless **More > Settings > Downloads** says otherwise. The queue
+  goes on when the app opens again.
+- The filter button on a title filters, sorts and displays its chapters. When the source provides
+  several translation groups, some can be hidden on this device. Tap the cover to see it whole, save or
+  share it, or choose another picture for it.
+- Tap the circular arrow in **Updates**, or pull the list down there or in Library, to check for
+  chapters. **Stop** keeps completed checks. The exclamation mark lists the titles that could not be checked,
+  until they can be. Several new chapters of one title share a row, which opens with a tap. The
+  calendar shows estimates from recent chapter dates.
+- **History** has one row per title. A tap goes on reading, the cover opens the title, and the trash
+  button takes it out of the history. Chapters stay read.
+- Reading works the way it does on Android, from the same code. Tap the left or right of a page to turn
+  it, swipe, or pinch and double-tap to zoom. A chapter opens without its menu, which a tap in the
+  middle shows and hides. A card with the names of both chapters comes between them, and turning back
+  from it returns to the page before. Turn off **Always show chapter transition** to go straight on.
+- The menu's bottom row sets the reading mode and the rotation of the current title, crops borders, and
+  opens the reader's settings: tap zones, scale, background, page numbers, brightness, a color filter,
+  grayscale and inverted colors. **Default** follows **More > Settings > Reader** again. Drag or tap the
+  dotted progress bar to change pages.
+- Hold a page to share or save it, set it as the cover, or write a note on it. With a keyboard, the arrow
+  and page keys turn pages, **N** and **P** change chapters, and **Esc** closes the reader.
+- Not on iOS yet: two pages side by side, splitting and turning wide pages, scrolling by itself, and a
+  chapter bar at the side. iOS doesn't let apps turn pages with the volume keys.
+
+### Appearance and layout
+
+- **More > Settings > Appearance** offers the Android app's named color palettes, system, light and dark
+  modes, an optional pure black background and navigation badges. The app uses the same
+  Material icons as Android. iOS supplies the system typeface.
+- **More > Categories** creates and reorders categories with one level of subcategories.
+  Hold the heart of a title to change its categories, or select titles in Library.
+  **More > Statistics** summarizes your library, chapters, reading time and tracking.
+- **Browse > Sources** lists the source used last, the pinned ones and the others, with the comics
+  imported from Files as one more source. Hold a source to pin or disable it. The search icon searches
+  all sources, or only the pinned ones. The filter icon chooses languages and sources. A source's menu
+  has its settings and its website.
+- **Browse > Migrate** finds a replacement for one title at a time. Only positive chapter
+  numbers unique to both titles match. The preview defaults to keeping both titles. Downloads
+  and notes stay attached to the original. You can also start from a title's menu.
+- **More > Settings > Security and privacy** offers device authentication and a hidden app
+  switcher preview. Enabling app lock requires device authentication.
+- Tap the filter icon in **Library** for **Filter**, **Sort** and **Display**. Choose a compact,
+  comfortable or cover-only grid, or a list. Set columns, badges, category counts and per-title
+  reading shortcuts. Swipe sideways between categories or tap the category name.
+- **More > Downloaded only** limits the library and chapter lists to offline content.
+  **Incognito** saves nothing of what you read in this session: no history, no page, no read status
+  and no tracker updates.
+
+### Library and accounts
+
+- **More > Backup > Create backup** saves a compressed `.tachibk` in Files. It includes online
+  titles, categories, chapters, per-title reading modes and chapter settings, reading progress,
+  notes, history, bookmarks, tracking links and enabled HTTPS repositories without URL credentials
+  or query parameters. Extension packages and trust decisions stay on the device.
+  Keep a separate copy of local comics. **More > Data and storage** has CSV export, cache cleanup
+  and optional automatic backups. After the interval elapses, the next foreground session
+  saves an app-local copy. Deleting the app also deletes those copies. Export them to Files
+  from **Automatic backups** to keep them outside the app.
+- **More > Backup > Restore backup** opens a Saikou or compatible `.tachibk` file from Files. Review the
+  preview and tap **Merge into library**. Saikou reads compressed and uncompressed backups and
+  keeps existing titles. It restores chapters, bookmarks, categories, history, progress,
+  page notes and tracking links. Recent updates use the backup’s chapter upload and fetch dates.
+  **Restore extension repositories** and **Install missing extensions** are on by default.
+  Review new HTTPS repositories before confirming. The library saves first, then Saikou fetches
+  their indexes and installs missing packages by source ID. Check **Last restore report**
+  for failures or extensions awaiting trust. To repair an earlier restore, use **Browse >
+  Extensions > Install missing extensions** with your configured repositories. Preferences, downloads,
+  credentials and merged groups are excluded.
+- **More > Settings > Sync** supports Google Drive app data and HTTPS WebDAV. Use the same Google account
+  and OAuth project as Android, or the same WebDAV parent folder. **Download changes** only
+  pulls. **Sync now** also uploads the online library, categories, chapter progress, bookmarks,
+  page notes, tracking links and history. Imported comics and downloaded pages stay local. Transfers are
+  manual. The phone reads snapshots, completed exports and subsequent segments, then publishes
+  verified format 4 files. It leaves server cleanup to Android. Merged groups and scanlator
+  priority remain Android features. Scanlator exclusions set on iOS stay on this device.
+- **More > Settings > Tracking** connects MyAnimeList, AniList, MangaBaka and Comick. Open a title and
+  choose **Tracking** to link a match, refresh progress or send edits. **Send finished chapters**
+  is opt-in per service. Failed updates remain queued on the device until retry or unlinking.
+  Choose a connected service to compare progress for linked entries. Tokens and WebDAV
+  passwords are stored in Keychain.
+- **More > Settings > Library > Background chapter updates** requests occasional refreshes of saved online titles.
+  iOS chooses the timing. Manual refresh remains available in **Updates**.
+- In **Browse**, open an HTTPS source and choose **⋮ > Open in WebView** to complete a website prompt manually.
+  **Use session** asks before sharing cookies for that host with the extension. Extensions that run a
+  web page of their own say that they can't on iOS yet.
 
 ## What is here
 
 | Path | What |
 |---|---|
 | `project.yml` | The XcodeGen spec. `Saikou.xcodeproj` is generated from it and never committed. |
-| `SaikouJVM/` | The JNI shim (C): boots the VM on a thread of its own, registers the host's natives, and passes requests, replies, events and HTTP between the app and the host. |
-| `SaikouRuntime/` | The Swift API: `ExtensionHost` (start, typed calls, events, cancellation), `HostNetwork` (extension HTTP over URLSession) and the Codable types of the host's JSON-RPC. |
-| `Saikou/` | The app: tabs, placeholders, and the Extension runtime page. |
-| `SaikouTests/` | Unit tests, hosted by the app so that they have the runtime. |
-| `runtime/` | Where the runtime comes from, its pinned version, the local patch, and how to build it. |
-| `scripts/import-runtime.sh` | Copies a built runtime into `Embedded/` (gitignored). |
+| `Saikou/` | The app: library and history, source and extension management, reader, file imports, downloads and runtime status. |
+| `../core/reader`, `../core/model` | The reader's logic, in Kotlin and shared with the Android app: the order of pages, what turning one does, moving between chapters, preloading and progress. The build makes `SaikouShared.framework` out of it. |
+| `Saikou/Reader/` | What the reader shows and touches, in UIKit and SwiftUI: a pager, a long strip, zoom, tap zones and controls. |
+| `engine/` | The extension engine, in Kotlin and Java: installs, checks and loads Android extensions, gives them the parts of Android they use, and answers the app's calls. Becomes `engine.jar` in the app. |
+| `vm/` | How the Java VM is built, its patches, and where they come from. |
+| `SaikouJVM/` | The C and Objective-C between the VM and iOS: boots the VM on a thread of its own, passes calls, replies, events and HTTP, and draws images and text and runs scripts for extensions. |
+| `SaikouRuntime/` | The Swift API to the engine: `ExtensionHost` (start, typed calls, events, cancellation), `HostNetwork` (extension HTTP over URLSession) and the Codable types of the calls. |
+| `SaikouTests/`, `SaikouUITests/` | Unit tests, hosted by the app so that they have the VM, and UI tests. |
+| `scripts/build-shared.sh`, `scripts/build-engine.sh` | Build the Kotlin parts. Xcode runs them. |
 | `scripts/check-home-path.sh` | Checks build output for the builder's home folder or user name. |
 
 ## Build and run
 
-You need an Apple silicon Mac with Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
-(`brew install xcodegen`). The app targets iOS 26.
+You need an Apple silicon Mac with Xcode 27, [XcodeGen](https://github.com/yonaskolb/XcodeGen)
+(`brew install xcodegen`), a JDK 17 or later and the Android SDK, which the shared Kotlin code is
+built with. The app targets iOS 26.
 
-1. Build the runtime (see `runtime/RUNTIME.md`) and import it:
-
-   ```sh
-   ios/scripts/import-runtime.sh /path/to/oneechan-runtime/jvm-ios
-   ```
+1. Build the Java VM, once. [vm/README.md](vm/README.md) says how. It fills `ios/Embedded/`.
 
 2. Generate the project:
 
@@ -42,9 +139,34 @@ You need an Apple silicon Mac with Xcode 27 and [XcodeGen](https://github.com/yo
      -destination 'platform=iOS Simulator,name=iPad Pro 11-inch (M5)'
    ```
 
-Launching with the argument `-SaikouOpenRuntimeStatus YES` opens More > Extension runtime directly.
+Xcode builds the shared reader code and the extension engine with Gradle as part of the app.
 
-Device builds are unsigned for now:
+Launching with the argument `-SaikouOpenRuntimeStatus YES` opens More > Diagnostics > Extension runtime directly.
+
+### Install on a paired iPhone
+
+Build the VM for `iphoneos` first. Use an Apple development team set up in Xcode with a
+provisioning profile covering the phone and app. Connect and unlock the phone, enable Developer
+Mode and accept any pairing prompt. From the repository root, run:
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+xcrun devicectl list devices
+ios/scripts/install-iphone.sh TEAM_ID DEVICE_ID
+```
+
+The script generates the project, builds Release, signs it with Xcode, installs it and launches
+Saikou. If provisioning is missing, choose your team in the Saikou app target's Signing &
+Capabilities pane and run from Xcode once. Keep the same team and bundle identifier on updates.
+
+The install script sets `SAIKOU_PERSONAL_BUILD=YES`, packaging the configured installed-app
+OAuth clients from the same environment variables or local properties as Android. This includes
+the Drive desktop client secret when configured. Keep that build private. Ordinary builds omit
+these settings. No account tokens are copied from the build machine. Tracker client IDs may
+also be entered in the app. Register the redirect `http://127.0.0.1:18796/callback` for those
+clients. An existing access token can be entered in the app and must be replaced when it expires.
+
+For an unsigned build:
 
 ```sh
 xcodebuild build -project ios/Saikou.xcodeproj -scheme Saikou -configuration Release \
@@ -61,16 +183,39 @@ ios/scripts/check-home-path.sh path/to/Saikou.app
 
 ```sh
 xcodebuild test -project ios/Saikou.xcodeproj -scheme Saikou \
-  -destination 'platform=iOS Simulator,name=iPad Pro 11-inch (M5)'
+  -destination 'platform=iOS Simulator,name=iPhone 17' -parallel-testing-enabled NO
 ```
 
 - Without the VM: request and response header rules, Set-Cookie splitting, error codes, status
   phrases, the VM options file, and the JSON types.
 - With the VM, offline: boot (once per process, shared by every test), `host.hello`, `host.init`,
-  the host's errors, and a call from a cancelled task.
+  the engine's errors, and a call from a cancelled task.
+- The reader's logic is tested from the repository root, on a JVM and in a simulator:
+  `./gradlew :core:reader:allTests`.
+- `ReaderTests` turns pages in the real reader and reads the page number off the screen. It needs a
+  simulator kept for tests. `TEST_RUNNER_SAIKOU_SEED_READER=1` with
+  `-only-testing:SaikouTests/ReaderSeed` puts a series into its library, then
+  `TEST_RUNNER_SAIKOU_UI_READER=1` with `-only-testing:SaikouUITests/ReaderTests` reads it. Seed before
+  every run.
+- The engine's tests run on a desktop: `./gradlew -p ios/engine test`. With `ENGINE_CORPUS` set to a
+  folder of real extensions (`jar/<package>.jar`, `apk/<package>.apk`), `CorpusTest` loads each one
+  and asks every source for its filters and settings, and `LinkTest` lists what they refer to that
+  the engine doesn't have.
+- Library tests use the Android format 4 fixture, a temporary library and in-memory storage.
+  Tracker tests use simulated responses. UI tests exercise library tools on an iPhone simulator.
+  On a dedicated test simulator only, set `TEST_RUNNER_SAIKOU_UI_TITLE` to an offline title
+  for the reader test. Set `TEST_RUNNER_SAIKOU_UI_CATEGORY` to the first category after Default
+  for the layout test. These optional tests change the test library's reading progress and
+  appearance preferences, and attach screenshots to the local test results.
+  Set `TEST_RUNNER_SAIKOU_UI_MISSING_SOURCE=1` on a test simulator with a saved online
+  title and no extensions to check the Updates error and recovery flow.
+  Set `TEST_RUNNER_SAIKOU_UI_EXTENSION_QUERY` and `TEST_RUNNER_SAIKOU_UI_EXTENSION_NAME`
+  to a query and a matching available extension in the cached catalog. Set
+  `TEST_RUNNER_SAIKOU_UI_RESTORE_CATALOG=1` to check the restore preview with an automatic
+  backup containing a new catalog and a missing source. This test cancels at confirmation.
 - With the VM and the network, only when asked for: add an extension repo, install one extension from it, then
-  popular, details and chapters, pages and an image, and cancel an image request in flight. Run them
-  with:
+  popular, details and chapters, pages, the first and the last image, and cancel an image request in
+  flight. Run them with:
 
   ```sh
   TEST_RUNNER_SAIKOU_TEST_REPO_URL=<repo index URL> TEST_RUNNER_SAIKOU_TEST_PACKAGE=<package name> \
@@ -93,3 +238,7 @@ xcodebuild test -project ios/Saikou.xcodeproj -scheme Saikou \
 - The VM must sit in the main executable, so the app target turns off Xcode's debug dylib
   (`ENABLE_DEBUG_DYLIB = NO`) and dead-code stripping. SwiftUI previews of the app target need the
   debug dylib and don't work for now.
+
+  `OnlineReaderTests` then reads a chapter from that source, forward and back, and compares the
+  pages. Set `TEST_RUNNER_SAIKOU_UI_SOURCE` to its name and `TEST_RUNNER_SAIKOU_UI_TITLE_ONLINE` to a
+  title from its first page.
