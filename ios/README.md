@@ -56,6 +56,11 @@ A SwiftUI manga reader for iOS 26 and later. The embedded Java VM runs third-par
 - **More > Categories** creates and reorders categories with one level of subcategories.
   Hold the heart of a title to change its categories, or select titles in Library.
   **More > Statistics** summarizes your library, chapters, reading time and tracking.
+- **Updates > Upcoming** (the calendar icon) shows a month with a dot for each expected release and the
+  titles by day, beside each other on iPad. Tap a day to get to its titles. The filter includes or
+  leaves out categories. A title's hourglass tells whether and when automatic updates check it.
+  With **More > Settings > Experimental > Custom update interval per entry** it also sets how often.
+  Estimates and chosen intervals stay on the device.
 - **Browse > Sources** lists the source used last, the pinned ones and the others, with the comics
   imported from Files as one more source. Hold a source to pin or disable it. The search icon searches
   all sources, or only the pinned ones. The filter icon chooses languages and sources. A source's menu

@@ -230,6 +230,8 @@ struct RestorePreview: Sendable {
         }
         item.chapters += incoming.sorted { $0.0 < $1.0 }.map(\.1)
         item.recoverUpdates()
+        // The file doesn't have the estimate. An interval that was chosen here stays.
+        item.rhythm = item.predicted(now: .now)
         image.listings[book.id] = item
         for (url, position) in positions { image.mergePosition(position, id: book.id, url: url) }
         titles += 1

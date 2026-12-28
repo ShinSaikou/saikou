@@ -65,6 +65,7 @@ private var samples: SettingValues {
         "library_update_restriction": .set(["ac", "network_not_metered"]),
         "library_update_manga_restriction": .set(["manga_started"]),
         "library_update_categories": numbers, "library_update_categories_exclude": numbers,
+        "pref_filter_upcoming_included_categories": .string("1,2"), "pref_filter_upcoming_excluded_categories": .string("1,2"),
         "mark_duplicate_read_chapter_read": .set(["new"]),
         "pref_chapter_swipe_start_action": .string("Download"), "pref_chapter_swipe_end_action": .string("Disabled"),
         "pref_filter_updates_included_categories": .string("2"),
@@ -85,7 +86,8 @@ private var samples: SettingValues {
         "custom_brightness_value": .int(-30), "color_filter_value": .int(-16777216), "color_filter_mode": .int(1),
     ]
     for key in ["pref_filter_library_downloaded_v2", "pref_filter_library_unread_v2", "pref_filter_library_started_v2",
-                "pref_filter_library_bookmarked_v2", "pref_filter_library_completed_v2", "pref_filter_updates_unread",
+                "pref_filter_library_bookmarked_v2", "pref_filter_library_completed_v2",
+                "pref_filter_library_interval_custom_v2", "pref_filter_updates_unread",
                 "pref_filter_updates_started", "pref_filter_updates_downloaded", "pref_filter_updates_bookmarked"] {
         all[key] = .string("ENABLED_NOT")
     }
@@ -337,6 +339,88 @@ struct AndroidSettingsTests {
             _ = AndroidSettings.restore(["download_new_categories_exclude": .set(["1"])], to: place(defaults))
             let after = DownloadRules.load(from: defaults).categories
             #expect(after.include == ["beta-key"] && after.exclude == ["alpha-key"])
+        }
+    }
+
+    @Test func theUpcomingCategoriesAreRestoredAndExportedByNumber() {
+        withDefaults { defaults in
+            let outcome = AndroidSettings.restore([
+                "pref_filter_upcoming_included_categories": .string("1"),
+                "pref_filter_upcoming_excluded_categories": .string("0,2"),
+            ], to: place(defaults))
+            #expect(outcome == AndroidSettings.Outcome(applied: 2))
+            #expect(UpcomingRules.load(from: defaults).categories
+                == CategoryRule(include: ["alpha-key"], exclude: [NewTitles.none, "beta-key"]))
+            #expect(AndroidSettings.read(place(defaults))["pref_filter_upcoming_included_categories"] == .string("1"))
+            #expect(AndroidSettings.read(place(defaults))["pref_filter_upcoming_excluded_categories"] == .string("0,2"))
+        }
+    }
+
+    private static let upcoming = ["pref_filter_upcoming_included_categories", "pref_filter_upcoming_excluded_categories"]
+
+    /// Restores one upcoming list over a filter that already holds a category on each side.
+    private func restoredUpcoming(_ key: String, _ value: SettingValue,
+                                  _ check: (AndroidSettings.Outcome, CategoryRule, CategoryRule) -> Void) {
+        withDefaults { defaults in
+            var rules = UpcomingRules()
+            rules.categories = CategoryRule(include: ["alpha-key"], exclude: ["beta-key"])
+            rules.save(to: defaults)
+            let outcome = AndroidSettings.restore([key: value], to: place(defaults))
+            check(outcome, rules.categories, UpcomingRules.load(from: defaults).categories)
+        }
+    }
+
+    @Test(arguments: upcoming)
+    func anUpcomingListGivenAsASetIsRefused(_ key: String) {
+        restoredUpcoming(key, .set(["1"])) { outcome, before, after in
+            #expect(outcome == AndroidSettings.Outcome(refused: [key]))
+            #expect(after == before)
+        }
+    }
+
+    @Test(arguments: upcoming, ["9", "77,88", "alpha", " "])
+    func anUpcomingTextWithoutAKnownCategoryIsRefused(_ key: String, _ text: String) {
+        restoredUpcoming(key, .string(text)) { outcome, before, after in
+            #expect(outcome == AndroidSettings.Outcome(refused: [key]))
+            #expect(after == before)
+        }
+    }
+
+    @Test(arguments: upcoming)
+    func anEmptyUpcomingTextIsTakenAndChangesNothing(_ key: String) {
+        restoredUpcoming(key, .string("")) { outcome, before, after in
+            #expect(outcome == AndroidSettings.Outcome(applied: 1))
+            #expect(after == before)
+        }
+    }
+
+    @Test(arguments: upcoming)
+    func zeroInAnUpcomingTextIsTheTitlesWithoutACategory(_ key: String) {
+        restoredUpcoming(key, .string("0")) { outcome, _, after in
+            #expect(outcome == AndroidSettings.Outcome(applied: 1))
+            #expect((key == Self.upcoming[0] ? after.include : after.exclude).contains(NewTitles.none))
+        }
+    }
+
+    @Test(arguments: upcoming)
+    func anUpcomingTextListsItsNumbersInOrder(_ key: String) {
+        withDefaults { defaults in
+            let numbers: [Int64] = [2, 9, 10, 11, 100]
+            let many = SettingPlace(defaults: defaults,
+                                    categories: Dictionary(uniqueKeysWithValues: numbers.map { ($0, "key-\($0)") }))
+            var rules = UpcomingRules()
+            let chosen = Set(numbers.map { "key-\($0)" } + [NewTitles.none])
+            if key == Self.upcoming[0] { rules.categories.include = chosen } else { rules.categories.exclude = chosen }
+            rules.save(to: defaults)
+            #expect(AndroidSettings.read(many)[key] == .string("0,2,9,10,11,100"))
+        }
+    }
+
+    @Test(arguments: upcoming)
+    func anUpcomingListWithNothingChosenIsAnEmptyText(_ key: String) {
+        withDefaults { defaults in
+            UpcomingRules().save(to: defaults)
+            #expect(AndroidSettings.read(place(defaults))[key] == .string(""))
         }
     }
 

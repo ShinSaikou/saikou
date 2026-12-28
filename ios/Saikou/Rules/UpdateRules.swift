@@ -52,8 +52,10 @@ extension Library {
         if rules.skipCompleted, manga.status == 2 { return .completed }
         if rules.skipUnread, done < chapters.count { return .unread }
         if rules.skipUnstarted, !chapters.isEmpty, done == 0 { return .unstarted }
-        if rules.skipUndue, let day = item.dueRelease(calendar: calendar), let limit = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)),
-           day > limit { return .undue }
+        if rules.skipUndue, item.checked != nil, let day = item.schedule?.next,
+           let limit = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)),
+           // The day was stored as a midnight, maybe of another time zone.
+           calendar.startOfDay(for: day) > limit { return .undue }
         return nil
     }
 

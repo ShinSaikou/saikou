@@ -35,9 +35,7 @@ struct CategoryRow: View {
         }
     }
 
-    private var choices: [(key: String, name: String)] {
-        [(NewTitles.none, "Default")] + library.shelves.map { ($0.key, $0.name) }
-    }
+    private var choices: [(key: String, name: String)] { library.categoryChoices }
 
     private var summary: [String] {
         func names(_ keys: Set<String>) -> [String] { choices.filter { keys.contains($0.key) }.map(\.name) }
@@ -49,6 +47,11 @@ struct CategoryRow: View {
             "Exclude: " + (exclude.isEmpty ? "None" : exclude.count == all ? "All" : exclude.joined(separator: ", "))
         ]
     }
+}
+
+extension Library {
+    /// The categories by key, after the one for titles without any.
+    var categoryChoices: [(key: String, name: String)] { [(NewTitles.none, "Default")] + shelves.map { ($0.key, $0.name) } }
 }
 
 private struct CategoryPicker: View {

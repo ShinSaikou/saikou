@@ -29,8 +29,7 @@ struct EntryScreen: View {
     @State private var trackingSettings = false
     @State private var showCover = false
     @State private var question: Question?
-    @State private var expected: Date?
-    @State private var showingExpected = false
+    @State private var showingInterval = false
     @State private var leftDownloads = false
     @State private var existing: Book?
     @State private var website: Website?
@@ -167,15 +166,10 @@ struct EntryScreen: View {
         .sheet(isPresented: $tracking) { TrackSheet(item: item) { trackingSettings = true } }
         .navigationDestination(isPresented: $trackingSettings) { TrackingSettings() }
         .task(id: runtime.host != nil) { await refresh() }
-        .onChange(of: item.checked, initial: true) { expected = item.expectedRelease(now: .now, calendar: .current) }
         .sensoryFeedback(.impact, trigger: item.added != nil)
         .fullScreenCover(item: $reading) { ReaderScreen(item: item, chapter: $0.chapter) }
         .fullScreenCover(isPresented: $showCover) { CoverViewer(book: item.book) }
-        .alert("Next chapter", isPresented: $showingExpected) {} message: {
-            if let expected {
-                Text("Expected around \(expected.formatted(date: .long, time: .omitted)), going by past releases.")
-            } else { Text("There is no date to expect. The series has ended, or its past releases don’t tell enough.") }
-        }
+        .sheet(isPresented: $showingInterval) { UpdateInterval(item: item) }
         .alert(book.isLocal ? "Remove this comic?" : "Are you sure?", isPresented: $removing) {
             Button("Remove", role: .destructive) {
                 let current = item
@@ -330,7 +324,7 @@ struct EntryScreen: View {
     private var actions: some View {
         let saved = item.added != nil
         let trackers = item.tracks?.count { track in accounts.signedIn.contains { $0.id == track.id } } ?? 0
-        let days = expected.flatMap { Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: .now), to: $0).day }
+        let cadence = library.cadence(item)
         return HStack(alignment: .top, spacing: 0) {
             EntryAction(title: saved ? "In library" : "Add to library", symbol: saved ? .favorite : .favoriteBorder, active: saved,
                         hold: saved ? ("Edit categories", { question = .categories }) : nil) {
@@ -339,7 +333,7 @@ struct EntryScreen: View {
                 else { question = .duplicates }
             }
             if !book.isLocal {
-                EntryAction(title: days.map { $0 == 1 ? "1 day" : "\($0) days" } ?? "N/A", symbol: .hourglassEmpty) { showingExpected = true }
+                EntryAction(title: cadence.caption, label: cadence.label, symbol: .hourglassEmpty, active: item.rhythm?.chosen == true) { showingInterval = true }
             }
             EntryAction(title: trackers == 0 ? "Tracking" : trackers == 1 ? "1 tracker" : "\(trackers) trackers",
                         symbol: trackers == 0 ? .sync : .done, active: trackers > 0) {

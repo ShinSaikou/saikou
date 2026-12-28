@@ -70,12 +70,16 @@ struct StoredRuleTests {
             var updates = UpdateRules()
             updates.categories = CategoryRule(include: ["other"], exclude: ["old"])
             updates.save(to: $0)
+            var upcoming = UpcomingRules()
+            upcoming.categories = CategoryRule(include: ["old"], exclude: ["other"])
+            upcoming.save(to: $0)
             $0.set("old", forKey: NewTitles.key)
             Rules.renamed(category: "old", to: new, $0)
             let moved = Set([new].compactMap(\.self))
             #expect(DownloadRules.load(from: $0).keep == moved.union(["other"]))
             #expect(DownloadRules.load(from: $0).categories == CategoryRule(include: moved, exclude: ["other"]))
             #expect(UpdateRules.load(from: $0).categories == CategoryRule(include: ["other"], exclude: moved))
+            #expect(UpcomingRules.load(from: $0).categories == CategoryRule(include: moved, exclude: ["other"]))
             #expect($0.string(forKey: NewTitles.key) == (new ?? NewTitles.ask))
         }
     }
@@ -165,9 +169,11 @@ final class SkipRuleTests {
                        checked: Int? = nil) -> Listing {
         let manga = Manga(url: "/" + UUID().uuidString, title: "Test", status: status,
                           updateStrategy: strategy, initialized: initialized)
-        return Listing(book: Book(source: .restored(id: 1, name: "Test"), manga: manga),
-                       chapters: [15, 8, 1].map { Chapter(url: "/\($0)", name: "\($0)", dateUpload: day($0).millis) },
-                       added: day(1), checked: checked.map(day))
+        var item = Listing(book: Book(source: .restored(id: 1, name: "Test"), manga: manga),
+                           chapters: [15, 8, 1].map { Chapter(url: "/\($0)", name: "\($0)", dateUpload: day($0).millis) },
+                           added: day(1), checked: checked.map(day))
+        if let checked { item.rhythm = item.predicted(now: day(checked), calendar: calendar) }
+        return item
     }
 
     private func skip(_ item: Listing, automatic: Bool = true, now: Int = 18) -> UpdateRules.Skip? {
@@ -221,9 +227,12 @@ final class SkipRuleTests {
         #expect(skip(item, now: 20) == nil)
     }
 
-    @Test(arguments: [(18, 22), (22, 22), (24, 29)])
-    func theExpectedDayHoldsUntilTheTitleWasCheckedAfterIt(checked: Int, expected: Int) {
-        #expect(title(checked: checked).dueRelease(calendar: calendar) == midnight(expected))
+    /// The stored day is the 22nd, and the title was added on the 1st.
+    @Test(arguments: [(21, 22), (22, 22), (23, 22), (24, 29)])
+    func theExpectedDayHoldsUntilTheTitleWasCheckedTwoDaysAfterIt(checked: Int, expected: Int) {
+        var item = title()
+        item.rhythm = Rhythm(days: 7, next: midnight(22))
+        #expect(item.predicted(now: day(checked), calendar: calendar).next == midnight(expected))
     }
 
     /// Without upload dates, a chapter counts as found on its day in the updates, or else on the day the
@@ -234,24 +243,40 @@ final class SkipRuleTests {
         item.chapters = (found.reversed().map { "/new\($0)" } + ["/old2", "/old1"])
             .enumerated().map { Chapter(url: $1, name: $1, chapterNumber: Double(10 - $0)) }
         item.updates = Dictionary(uniqueKeysWithValues: found.map { ("/new\($0)", day($0)) })
-        #expect(item.dueRelease(calendar: calendar) == midnight(expected))
+        item.rhythm = nil
+        item.rhythm = item.predicted(now: day(7), calendar: calendar)
+        #expect(item.rhythm?.next == midnight(expected))
         let all = read(item, item.chapters.count)
         #expect(skip(all, now: expected - 2) == .undue)
         #expect(skip(all, now: expected - 1) == nil)
     }
 
-    @Test func bookmarkingAChapterDoesNotChangeTheExpectedDay() {
-        var item = title(checked: 7)
-        item.chapters = ["/new7", "/new5", "/new3", "/old2", "/old1"]
-            .enumerated().map { Chapter(url: $1, name: $1, chapterNumber: Double(10 - $0)) }
-        item.updates = ["/new7": day(7), "/new5": day(5), "/new3": day(3)]
-        library.save(item)
-        library.bookmark(item, item.chapters[0])
-        #expect(library.listings[item.id]?.dueRelease(calendar: calendar) == midnight(9))
+    @Test func aTitleNeverCheckedIsNotSkippedAsUndue() {
+        var item = title()
+        item.rhythm = Rhythm(days: 7, next: midnight(28))
+        #expect(skip(read(item, 3)) == nil)
     }
 
-    @Test func aTitleNeverCheckedHasNoExpectedDay() {
-        #expect(title().dueRelease(calendar: calendar) == nil)
+    @Test(arguments: [(19, UpdateRules.Skip?.none), (20, .undue)])
+    func onlyADayAfterTomorrowIsUndue(next: Int, expected: UpdateRules.Skip?) {
+        var item = title(checked: 18)
+        item.rhythm = Rhythm(days: 7, next: midnight(next))
+        #expect(skip(read(item, 3), now: 18) == expected)
+    }
+
+    /// The expected day was stored as midnight at UTC-8, and is looked at at UTC+9 on the 21st, where
+    /// that instant is already in the afternoon.
+    @Test(arguments: [(22, UpdateRules.Skip?.none), (23, .undue)])
+    func anExpectedDayStoredInAnotherTimeZoneCountsAsItsDayHere(next: Int, expected: UpdateRules.Skip?) throws {
+        var west = calendar, east = calendar
+        west.timeZone = try #require(TimeZone(secondsFromGMT: -8 * 3600))
+        east.timeZone = try #require(TimeZone(secondsFromGMT: 9 * 3600))
+        var item = title(checked: 18)
+        item.rhythm = Rhythm(days: 7, next: try #require(west.date(from: DateComponents(year: 2026, month: 3, day: next))))
+        let now = try #require(east.date(from: DateComponents(year: 2026, month: 3, day: 21, hour: 12)))
+        let saved = read(item, 3), rules = rules
+        library.updateRules = { rules }
+        #expect(library.skip(saved, automatic: true, now: now, calendar: east) == expected)
     }
 
     @Test func aSeriesFetchedOnlyOnceIsSkippedEvenByHand() {

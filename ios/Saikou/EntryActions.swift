@@ -10,6 +10,8 @@ enum NewTitles {
 /// One of the labelled icons under a title's details.
 struct EntryAction: View {
     let title: String
+    /// What VoiceOver says when the title is too short to stand alone.
+    var label: String?
     let symbol: ImageResource
     var active = false
     /// What holding the icon does, and its name for VoiceOver.
@@ -27,7 +29,7 @@ struct EntryAction: View {
         .opacity(pressed ? 0.5 : 1)
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .top).padding(.top, 8).contentShape(Rectangle())
         .onTapGesture(perform: action)
-        .accessibilityElement(children: .ignore).accessibilityLabel(title)
+        .accessibilityElement(children: .ignore).accessibilityLabel(label ?? title)
         .accessibilityAddTraits(.isButton).accessibilityAction(.default, action)
         if let hold {
             label.onLongPressGesture(perform: hold.action) { pressed = $0 }

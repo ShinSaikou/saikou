@@ -82,6 +82,9 @@ enum Rules {
         downloads.keep = moved(downloads.keep)
         downloads.categories = moved(downloads.categories)
         updates.categories = moved(updates.categories)
+        var upcoming = UpcomingRules.load(from: defaults)
+        upcoming.categories = moved(upcoming.categories)
+        upcoming.save(to: defaults)
         downloads.save(to: defaults)
         updates.save(to: defaults)
         if defaults.string(forKey: NewTitles.key) == old { defaults.set(new ?? NewTitles.ask, forKey: NewTitles.key) }

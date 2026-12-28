@@ -87,7 +87,7 @@ struct TransferTests {
             Chapter(url: "/\(offset)", name: "Test", dateUpload: calendar.date(byAdding: .day, value: offset, to: today)!.millis)
         }
         let listing = Listing(book: book, chapters: chapters)
-        #expect(listing.expectedRelease(now: today, calendar: calendar) == calendar.date(byAdding: .day, value: 4, to: today))
+        #expect(listing.predicted(now: today, calendar: calendar).next == calendar.date(byAdding: .day, value: 4, to: today))
         #expect(UpdateRule.include.matches(true))
         #expect(!UpdateRule.exclude.matches(true))
     }

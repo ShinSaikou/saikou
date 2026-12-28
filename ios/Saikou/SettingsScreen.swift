@@ -25,6 +25,7 @@ struct SettingsScreen: View {
                             OptionLink("Data and storage", .storage) { StorageScreen() }
                         }
                     }
+                    link("Experimental", .science, "Features still being tried, off until turned on") { ExperimentsScreen() }
                 }.padding(.horizontal, 16)
             }.scrollDismissesKeyboard(.immediately)
         }.screenSurface()

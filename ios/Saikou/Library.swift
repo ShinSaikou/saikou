@@ -68,6 +68,7 @@ struct Listing: Codable, Identifiable {
     var android: AndroidMetadata?
     var categories: [String]?
     var excludedScanlators: Set<String>?
+    var rhythm: Rhythm?
     var id: String { book.id }
 
     var firstToRead: Chapter? { chapters.last }
@@ -108,6 +109,7 @@ struct Listing: Codable, Identifiable {
         var seen = Set<String>()
         next.chapters = result.chapters.filter { seen.insert($0.url).inserted }
         next.checked = .now
+        next.rhythm = next.predicted(now: .now)
         return next
     }
 }
@@ -462,6 +464,8 @@ final class Library {
                 } else if item.includesGroup(chapter) { news.append(chapter) }
             }
         }
+        item.rhythm = current.schedule
+        item.rhythm = item.predicted(now: item.checked ?? .now)
         // The old addresses go last, so that no reading position is lost when something fails in between.
         let both = positions.merging(before) { new, _ in new }
         if moved { save(both, for: item.id) }

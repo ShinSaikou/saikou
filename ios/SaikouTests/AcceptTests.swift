@@ -51,6 +51,45 @@ final class AcceptTests {
         #expect(Array(result.item.updates.keys) == ["/later"])
     }
 
+    /// A title checked at noon on the `days`th day after `checked`, added on `checked` with weekly uploads.
+    private func check(_ item: Listing, after days: Int) -> Listing {
+        var fetched = item
+        fetched.checked = Calendar.current.date(byAdding: .day, value: days, to: noon)
+        return library.accept(fetched).item
+    }
+
+    private var noon: Date { Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: added)! }
+
+    private func day(_ number: Int) -> Date {
+        Calendar.current.startOfDay(for: Calendar.current.date(byAdding: .day, value: number, to: noon)!)
+    }
+
+    private func weekly(rhythm: Rhythm? = nil) -> Listing {
+        var item = saved([15, 8, 1].map { chapter("/\($0)", Double($0), uploaded: day($0 - 22).millis) })
+        item.added = noon
+        item.rhythm = rhythm
+        library.save(item)
+        return item
+    }
+
+    @Test func aCheckStoresTheEstimate() {
+        let result = check(weekly(), after: 1)
+        #expect(result.rhythm == Rhythm(days: 7, next: day(7)))
+        #expect(Library(folder: folder).listings[result.id]?.rhythm == result.rhythm)
+    }
+
+    @Test func aCheckKeepsAChosenInterval() {
+        let item = weekly(rhythm: Rhythm(days: 3, chosen: true, next: .distantPast))
+        #expect(check(item, after: 1).rhythm == Rhythm(days: 3, chosen: true, next: day(3)))
+    }
+
+    /// The expected day is the 7th after the title was added.
+    @Test(arguments: [(8, 7), (9, 14)])
+    func aCheckHoldsALateDayOnlyForOneDay(checked: Int, expected: Int) {
+        let item = weekly(rhythm: Rhythm(days: 7, next: day(7)))
+        #expect(check(item, after: checked).rhythm?.next == day(expected))
+    }
+
     @Test func aTitleOutsideTheLibraryHasNoNews() {
         let result = answer(saved([chapter("/1", 1)], inLibrary: false), [chapter("/2", 2), chapter("/1", 1)])
         #expect(result.news.isEmpty)

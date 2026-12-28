@@ -14,7 +14,10 @@ enum ShelfSort: String, CaseIterable, Codable {
 
 enum ShelfFilter: String, CaseIterable, Codable, CodingKeyRepresentable {
     case downloaded = "Downloaded", unread = "Unread", started = "Started", bookmarked = "Bookmarked"
-    case completed = "Completed", tracked = "Tracked"
+    case completed = "Completed", interval = "Custom update interval", tracked = "Tracked"
+
+    /// The interval's filter comes and goes with its switch.
+    static var offered: [Self] { allCases.filter { $0 != .interval || UserDefaults.standard.bool(forKey: Experiments.interval) } }
 }
 
 struct LibraryDisplay: Codable, Equatable, SettingGroup {
@@ -70,7 +73,8 @@ struct LibraryDisplay: Codable, Equatable, SettingGroup {
         set { rules[filter] = newValue == .any ? nil : newValue }
     }
 
-    var filtered: Bool { !rules.isEmpty }
+    private var active: [ShelfFilter: UpdateRule] { rules.filter { ShelfFilter.offered.contains($0.key) } }
+    var filtered: Bool { !active.isEmpty }
 
     mutating func clearFilters() { rules = [:] }
 
@@ -101,6 +105,7 @@ struct LibraryDisplay: Codable, Equatable, SettingGroup {
         case .started: library.started(item)
         case .bookmarked: item.android?.chapters.values.contains(where: \.bookmark) == true
         case .completed: if case .online(_, let manga) = item.book.origin { manga.status == 2 } else { false }
+        case .interval: item.rhythm?.chosen == true
         case .tracked: item.tracks?.isEmpty == false
         }
     }
@@ -123,7 +128,7 @@ struct LibraryDisplay: Codable, Equatable, SettingGroup {
     @MainActor
     func books(_ items: [Listing], library: Library, downloads: Downloads, search: String, downloadedOnly: Bool) -> [Book] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        var rules = rules
+        var rules = active
         if downloadedOnly { rules[.downloaded] = .include }
         let selected = items.filter { item in
             guard rules.allSatisfy({ $1.matches(includes(item, $0, library: library, downloads: downloads)) }) else { return false }
@@ -223,7 +228,7 @@ struct LibrarySettings: View {
         OptionsSheet(tabs: ["Filter", "Sort", "Display"], tab: $section) {
             switch section {
             case 0:
-                ForEach(ShelfFilter.allCases, id: \.self) { filter in
+                ForEach(ShelfFilter.offered, id: \.self) { filter in
                     SheetRow.rule(filter.rawValue, $options[filter], forced: filter == .downloaded && downloadedOnly)
                 }
             case 1:

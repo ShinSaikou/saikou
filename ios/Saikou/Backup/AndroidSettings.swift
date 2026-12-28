@@ -119,14 +119,21 @@ extension SettingLink {
         }
     }
 
-    /// Categories by number. The ones chosen here stay chosen. `other` has the opposite choice.
+    /// Categories by number. The ones chosen here stay chosen. `other` has the opposite choice. Android
+    /// keeps some of these lists as one text with commas.
     static func categories<Group: SettingGroup>(
-        _ key: String, _ path: WritableKeyPath<Group, Set<String>>, not other: WritableKeyPath<Group, Set<String>>? = nil
+        _ key: String, _ path: WritableKeyPath<Group, Set<String>>, not other: WritableKeyPath<Group, Set<String>>? = nil, joined: Bool = false
     ) -> Self {
         group(key, Group.self) { group, place in
-            .set(Set(group[keyPath: path].compactMap { place.number($0).map(String.init) }))
+            let numbers = group[keyPath: path].compactMap(place.number).sorted().map(String.init)
+            return joined ? .string(numbers.joined(separator: ",")) : .set(Set(numbers))
         } write: { group, value, place in
-            guard case .set(let numbers) = value else { return false }
+            let numbers: Set<String>
+            switch value {
+            case .set(let names) where !joined: numbers = names
+            case .string(let text) where joined: numbers = Set(text.split(separator: ",").map(String.init))
+            default: return false
+            }
             let keys = Set(numbers.compactMap(Int64.init).compactMap(place.key))
             guard numbers.isEmpty || !keys.isEmpty else { return false }
             group[keyPath: path].formUnion(keys)
@@ -194,8 +201,7 @@ enum AndroidSettings {
 
     /// The repositories are restored on their own. The others hold categories' numbers.
     private static let dropped: Set = [
-        "extension_repos", "pref_filter_upcoming_included_categories", "pref_filter_upcoming_excluded_categories",
-        "pref_filter_updates_excluded_categories",
+        "extension_repos", "pref_filter_updates_excluded_categories",
     ]
 
     // MARK: Names in the file
@@ -276,6 +282,7 @@ enum AndroidSettings {
         .choice("pref_filter_library_started_v2", \LibraryDisplay[.started], rules),
         .choice("pref_filter_library_bookmarked_v2", \LibraryDisplay[.bookmarked], rules),
         .choice("pref_filter_library_completed_v2", \LibraryDisplay[.completed], rules),
+        .choice("pref_filter_library_interval_custom_v2", \LibraryDisplay[.interval], rules),
         .flag("display_download_badge", \LibraryDisplay.showDownloads),
         .flag("display_unread_badge", \LibraryDisplay.showUnread),
         .flag("display_local_badge", \LibraryDisplay.showLocal),
@@ -305,6 +312,8 @@ enum AndroidSettings {
         ]),
         .categories("library_update_categories", \UpdateRules.categories.include),
         .categories("library_update_categories_exclude", \UpdateRules.categories.exclude, not: \.categories.include),
+        .categories("pref_filter_upcoming_included_categories", \UpcomingRules.categories.include, joined: true),
+        .categories("pref_filter_upcoming_excluded_categories", \UpcomingRules.categories.exclude, not: \.categories.include, joined: true),
         .flag("auto_update_metadata", \UpdateRules.details),
         .switches("mark_duplicate_read_chapter_read", ["existing": \UpdateRules.copiesAfterReading, "new": \.copiesWhenFound]),
         .choice("pref_chapter_swipe_start_action", ChapterSwipe.leftKey, swipes),

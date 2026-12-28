@@ -223,6 +223,38 @@ struct BackupRoundTripTests {
         #expect(preview.numbers == [1: shelf])
     }
 
+    @Test func aRestoredTitleGetsAnEstimate() async throws {
+        let item = entry()
+        let back = try #require(try await roundTrip(library([item])).image.listings[item.id])
+        let rhythm = try #require(back.rhythm)
+        #expect(!rhythm.chosen && rhythm.days == 7)
+    }
+
+    @Test func anIntervalChosenHereStaysThroughARestore() async throws {
+        var item = entry()
+        let data = try await library([item]).backup()
+        item.rhythm = Rhythm(days: 3, chosen: true, next: .distantPast)
+        let back = try #require(try await restore(data, into: library([item])).image.listings[item.id])
+        #expect(back.rhythm?.chosen == true && back.rhythm?.days == 3)
+        #expect(back.rhythm?.next != .distantPast)
+    }
+
+    @Test func theIntervalIsNotInABackup() async throws {
+        var chosen = entry()
+        chosen.rhythm = Rhythm(days: 3, chosen: true, next: Date(millis: 9_000_000))
+        let with = try Gzip.transform(try await library([chosen]).backup())
+        let without = try Gzip.transform(try await library([entry()]).backup())
+        #expect(with == without)
+    }
+
+    @Test func theIntervalIsNotInTheSyncRows() throws {
+        var chosen = entry()
+        chosen.rhythm = Rhythm(days: 3, chosen: true, next: Date(millis: 9_000_000))
+        let text = String(decoding: try library([chosen]).rows(for: chosen).data, as: UTF8.self)
+        #expect(text.contains("First Lantern"))
+        for name in ["rhythm", "nextUpdate", "fetchInterval", "9000000"] { #expect(!text.contains(name), "\(name)") }
+    }
+
     @Test func restoringMergesAndKeepsTheFurtherReading() async throws {
         let item = entry()
         let old = library([item], [item.id: ["/1": reading(3, at: 1_000), "/2": reading(2, at: 1_000)]])
