@@ -142,7 +142,10 @@ struct CategoriesScreen: View {
                presenting: deletion) { shelf in
             Button("Delete", role: .destructive) {
                 Task {
-                    do { try await library.change { try $0.editCategory(shelf, name: nil, parent: nil, clock: Date.now.millis) } }
+                    do {
+                        try await library.change { try $0.editCategory(shelf, name: nil, parent: nil, clock: Date.now.millis) }
+                        Rules.renamed(category: shelf.key, to: nil)
+                    }
                     catch { library.error = error.localizedDescription }
                 }
             }
@@ -182,6 +185,9 @@ private struct CategoryEditor: View {
                             do {
                                 try await library.change {
                                     try $0.editCategory(existing, name: name, parent: parent.isEmpty ? nil : parent, clock: Date.now.millis)
+                                }
+                                if let existing {
+                                    Rules.renamed(category: existing.key, to: library.categoryKey(name.trimmingCharacters(in: .whitespacesAndNewlines)))
                                 }
                                 dismiss()
                             } catch { failure = error.localizedDescription }

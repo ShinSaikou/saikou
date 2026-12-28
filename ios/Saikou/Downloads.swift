@@ -32,7 +32,10 @@ final class Downloads {
     }
 
     /// What keeps the queue from running.
-    enum Wait: String { case wifi = "Waiting for Wi-Fi", network = "Waiting for a network connection" }
+    enum Wait: String {
+        case wifi = "Waiting for Wi-Fi", network = "Waiting for a network connection"
+        case storage = "Downloads stopped: less than 200 MB of storage is free"
+    }
 
     static let wifiOnly = "downloads.wifiOnly"
 
@@ -55,7 +58,11 @@ final class Downloads {
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private let file: URL
     @ObservationIgnored private let monitor = NWPathMonitor()
-    @ObservationIgnored private var path: NWPath?
+    @ObservationIgnored private(set) var path: NWPath?
+    @ObservationIgnored private var work: BackgroundWork?
+    /// The app was left for too long to go on.
+    @ObservationIgnored private var suspended = false
+    private var pending: [Job] { jobs.filter { $0.failure == nil } }
 
     init(file: URL = URL.applicationSupportDirectory.appending(path: "download-queue.json")) {
         self.file = file
@@ -90,8 +97,12 @@ final class Downloads {
     }
 
     func start(_ item: Listing, _ pick: DownloadPick, library: Library) {
-        let chapters = item.chapters.reversed().filter { chapter in
-            guard item.includesGroup(chapter), !keys.contains(Artwork.key(item.book, chapter)) else { return false }
+        var display = item.chapterDisplay
+        display.ascending = true
+        let chapters = display.ordered(item.chapters).filter { chapter in
+            let key = Artwork.key(item.book, chapter)
+            // The ones on their way don't count as the next ones.
+            guard item.includesGroup(chapter), !keys.contains(key), job(key)?.failure != nil || job(key) == nil else { return false }
             if pick == .bookmarked { return library.bookmarked(item, chapter) }
             return library.position(item.book, chapter)?.finished != true
         }
@@ -125,9 +136,9 @@ final class Downloads {
 
     /// Checks again what the queue waits for, after a setting or the network changed.
     func review() {
-        let old = wait
         wait = blocked()
-        if wait != nil, old == nil { stop() } else { schedule() }
+        if wait != nil { stop() }
+        schedule()
     }
 
     private func moved(to path: NWPath) {
@@ -135,7 +146,14 @@ final class Downloads {
         review()
     }
 
+    /// The network, which isn't known yet in the first moments of the app.
+    func network() async -> NWPath? {
+        for _ in 0..<40 where path == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        return path
+    }
+
     private func blocked() -> Wait? {
+        if !pending.isEmpty, let free = Artwork.freeSpace, free < 200 << 20 { return .storage }
         guard let path else { return nil }
         guard path.status == .satisfied else { return .network }
         let only = UserDefaults.standard.object(forKey: Self.wifiOnly) as? Bool ?? true
@@ -150,9 +168,20 @@ final class Downloads {
         else { try? JSONEncoder().encode(jobs).write(to: file, options: .atomic) }
     }
 
+    /// The app came back to the front.
+    func resume() {
+        suspended = false
+        review()
+    }
+
     private func schedule() {
-        guard !paused, wait == nil, let host else { return }
-        while tasks.count < 2, let job = jobs.first(where: { $0.failure == nil && tasks[$0.id] == nil }) {
+        guard let host else { return }
+        wait = blocked()
+        guard !paused, !suspended, wait == nil else {
+            if tasks.isEmpty { rest() }
+            return
+        }
+        while tasks.isEmpty, let job = pending.first {
             let key = job.id
             progress[key] = 0
             tasks[key] = Task {
@@ -163,18 +192,51 @@ final class Downloads {
                     schedule()
                 }
                 do {
-                    try await Artwork.shared.download(job.book, job.chapter, host: host) { [weak self] done, count in
+                    try await Artwork.shared.download(job.book, job.chapter, host: host, atOnce: DownloadRules.load().pages) { [weak self] done, count in
                         self?.progress[key] = Double(done) / Double(count)
                         self?.pages[key] = count
+                        self?.tellWork()
                     }
                     if keys.insert(key).inserted { counts[job.book.id, default: 0] += 1 }
                     jobs.removeAll { $0.id == key }
+                    finished += 1
                 } catch {
                     guard !Task.isCancelled, let index = jobs.firstIndex(where: { $0.id == key }) else { return }
                     jobs[index].failure = message(error)
+                    failed += 1
                 }
             }
         }
+        if tasks.isEmpty { rest() } else { tellWork() }
+    }
+
+    // MARK: Away from the app
+
+    /// How many chapters came to an end since the queue began to run.
+    @ObservationIgnored private var finished = 0
+    @ObservationIgnored private var failed = 0
+
+    private func tellWork() {
+        guard let job = jobs.first(where: { tasks[$0.id] != nil }) else { return }
+        if work == nil {
+            work = BackgroundWork("downloads", title: "Downloading") { [weak self] asked in
+                self?.work = nil
+                if asked { self?.paused = true } else { self?.suspended = true; self?.stop() }
+            }
+        }
+        let left = pending.count
+        work?.update(done: Double(finished + failed) + progress[job.id, default: 0], of: finished + failed + left,
+                     title: Notices.hidden ? "Downloading" : job.book.title,
+                     detail: Notices.hidden ? (left == 1 ? "1 chapter left" : "\(left) chapters left") : "\(job.chapter.name) · \(left) left")
+    }
+
+    /// Nothing runs any more.
+    private func rest() {
+        work?.end()
+        work = nil
+        if failed > 0 { Notices.shared.downloadsFailed(failed) }
+        if wait == .storage, finished + failed > 0 { Notices.shared.storageFull() }
+        (finished, failed) = (0, 0)
     }
 
     // MARK: On the phone

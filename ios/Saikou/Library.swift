@@ -82,12 +82,12 @@ struct Listing: Codable, Identifiable {
         return chapters[index - 1]
     }
 
-    func refreshed(with host: any ChapterProvider, liveSource: Source? = nil,
+    func refreshed(with host: any ChapterProvider, liveSource: Source? = nil, details: Bool = false,
                    timeout: Duration = .seconds(90)) async throws -> Listing {
         guard case .online(let source, let current) = book.origin else { return self }
         // Library runs only need chapters for initialized titles. Opening one still refreshes its details.
         let params = MangaUpdateParams(sourceId: source.id, manga: current, chapters: chapters,
-                                       fetchDetails: liveSource == nil || !current.initialized, fetchChapters: true)
+                                       fetchDetails: details || liveSource == nil || !current.initialized, fetchChapters: true)
         let result = try await withHostTimeout(timeout) { try await host.mangaUpdate(params) }
         guard !result.chapters.isEmpty || chapters.isEmpty else {
             throw HostError(code: .sourceException, message: "The source returned no chapters. Kept the saved list.")
@@ -103,8 +103,12 @@ struct Listing: Codable, Identifiable {
         manga.artist = manga.artist ?? current.artist
         manga.description = manga.description ?? current.description
         manga.memo = current.memo.merging(manga.memo) { _, new in new }
+        // Details that were edited stay as they were edited.
         if case .string(let title) = android?.fields["titleOverride"] { manga.title = title }
         if case .string(let text) = android?.fields["descriptionOverride"] { manga.description = text }
+        if case .string(let name) = android?.fields["authorOverride"] { manga.author = name }
+        if case .string(let name) = android?.fields["artistOverride"] { manga.artist = name }
+        if case .int(let status) = android?.fields["statusOverride"] { manga.status = Int(status) }
         next.book.origin = .online(liveSource ?? source, manga)
         var seen = Set<String>()
         next.chapters = result.chapters.filter { seen.insert($0.url).inserted }
@@ -135,6 +139,10 @@ final class Library {
     var refreshTask: Task<Void, Never>?
     var refreshing: Bool { refreshTask != nil }
     var refreshStatus: RefreshStatus?
+    /// What the running update found so far, and has yet to check.
+    @ObservationIgnored var found: [(item: Listing, news: [Chapter])] = []
+    @ObservationIgnored var unchecked: Set<String> = []
+    @ObservationIgnored var updateWork: BackgroundWork?
     /// By the title's id.
     var failures: [String: UpdateFailure] = [:] {
         didSet { if failures != oldValue { try? JSONEncoder().encode(failures).write(to: failureFile, options: .atomic) } }
@@ -146,6 +154,10 @@ final class Library {
     var trackError: String?
     @ObservationIgnored var trackers = TrackerLink()
     @ObservationIgnored let tracking = TrackQueue()
+    /// Where the rules put and delete chapters. Nothing is downloaded without it.
+    @ObservationIgnored weak var downloads: Downloads?
+    @ObservationIgnored var downloadRules = { DownloadRules.load() }
+    @ObservationIgnored var updateRules = { UpdateRules.load() }
     var transferring = false
 
     init(folder: URL = URL.applicationSupportDirectory.appending(path: "Library-v1")) {
@@ -260,6 +272,9 @@ final class Library {
         progress[item.id]?.values.contains { $0.finished || $0.page > 0 || $0.visited != nil } == true
     }
 
+    func categoryKey(_ name: String) -> String { categories.key(for: name) }
+    func shelfKeys(_ item: Listing) -> Set<String> { categories.keys(of: item.categories) }
+
     var shelves: [SyncCategory] {
         let rows = categories.values.filter(\.active).sorted { ($0.order, $0.name) < ($1.order, $1.name) }
         let children = Dictionary(grouping: rows, by: \.parent)
@@ -369,23 +384,53 @@ final class Library {
         (listings[item.id] ?? item).android?.chapters[chapter.url]?.bookmark == true
     }
 
-    /// Keep library membership as it is when the response arrives, even if a refresh took a while.
-    func accept(_ fetched: Listing) -> Listing {
-        guard let current = listings[fetched.id] else { return fetched }
+    /// Takes over what a source answered, and says which chapters are news. Library membership stays as
+    /// it is when the response arrives, even if a refresh took a while.
+    @discardableResult
+    func accept(_ fetched: Listing) -> (item: Listing, news: [Chapter]) {
+        guard let current = listings[fetched.id] else { return (fetched, []) }
         var item = current
         item.book = fetched.book
-        item.chapters = fetched.chapters
         item.checked = fetched.checked
-        // A restored chapter list is already a baseline, even before the first check on this phone.
-        if item.added != nil, current.checked != nil || !current.chapters.isEmpty {
-            let previous = Set(current.chapters.map(\.url))
-            item.updates = [:]
-            for chapter in item.chapters {
-                item.updates[chapter.url] = previous.contains(chapter.url) ? current.updates[chapter.url] : item.checked
+        let old = Dictionary(current.chapters.map { ($0.url, $0) }) { first, _ in first }
+        item.chapters = fetched.chapters.map { chapter in
+            var chapter = chapter
+            if chapter.dateUpload == 0 { chapter.dateUpload = old[chapter.url]?.dateUpload ?? 0 }
+            return chapter
+        }
+        let listed = Set(item.chapters.map(\.url))
+        item.updates = item.updates.filter { listed.contains($0.key) }
+
+        let before = progress[item.id] ?? [:]
+        var positions = before, moved = false
+        let numbered = current.chapters.filter { $0.chapterNumber >= 0 }
+        let read = Set(updateRules().copiesWhenFound ? numbered.filter { before[$0.url]?.finished == true }.map(\.chapterNumber) : [])
+        // A chapter that moved to another address goes on where it was left.
+        let gone = Dictionary(grouping: numbered.filter { !listed.contains($0.url) }) { $0.chapterNumber }
+        var news: [Chapter] = []
+        for chapter in item.chapters where old[chapter.url] == nil {
+            if let copies = gone[chapter.chapterNumber] {
+                let url = (copies.first { $0.scanlator == chapter.scanlator } ?? copies[0]).url
+                moved = true
+                positions[chapter.url] = before[url]
+                for copy in copies { positions[copy.url] = nil }
+                item.updates[chapter.url] = current.updates[url]
+                item.android?.chapters[chapter.url] = current.android?.chapters[url]
+            } else if let added = item.added, !current.chapters.isEmpty || chapter.dateUpload > added.millis {
+                // Without the last condition, a title's first list would be news from end to end.
+                item.updates[chapter.url] = item.checked
+                if read.contains(chapter.chapterNumber) {
+                    moved = true
+                    positions[chapter.url] = ReadingPosition(page: 0, count: 0, finished: true, readModifiedAt: Date.now.millis)
+                } else if item.includesGroup(chapter) { news.append(chapter) }
             }
         }
-        save(item)
-        return item
+        // The old addresses go last, so that no reading position is lost when something fails in between.
+        let both = positions.merging(before) { new, _ in new }
+        if moved { save(both, for: item.id) }
+        guard save(item) else { return (current, []) }
+        if both.count > positions.count { save(positions, for: item.id) }
+        return (item, news)
     }
 
     // Keep progress separate so turning a page never rewrites the chapter list.
@@ -406,6 +451,13 @@ final class Library {
     @discardableResult
     func mark(_ item: Listing, _ chapters: [Chapter], read: Bool) -> [Chapter] {
         if listings[item.id] == nil, !save(item) { return [] }
+        let changed = setRead(item, chapters, read)
+        if read { deleteMarked(item, changed) }
+        return changed
+    }
+
+    @discardableResult
+    func setRead(_ item: Listing, _ chapters: [Chapter], _ read: Bool = true) -> [Chapter] {
         let clock = Date.now.millis
         var values = progress[item.id] ?? [:]
         var changed: [Chapter] = []
@@ -418,8 +470,8 @@ final class Library {
             values[chapter.url] = value
             changed.append(chapter)
         }
-        if !changed.isEmpty { save(values, for: item.id) }
-        return changed
+        // What wasn't stored must not lose its download.
+        return changed.isEmpty || save(values, for: item.id) ? changed : []
     }
 
     @discardableResult
@@ -446,10 +498,16 @@ final class Library {
         save(values, for: id)
     }
 
-    private func save(_ values: [String: ReadingPosition], for id: String) {
+    @discardableResult
+    private func save(_ values: [String: ReadingPosition], for id: String) -> Bool {
         progress[id] = values
-        do { try write(values, key: "read-" + id) }
-        catch { self.error = error.localizedDescription }
+        do {
+            try write(values, key: "read-" + id)
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
     }
 
     func importComic(_ url: URL) async {

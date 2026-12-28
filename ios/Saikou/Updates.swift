@@ -45,16 +45,35 @@ extension Listing {
         }
     }
 
-    // Use the same lower median of recent distinct release days and 1–28 day bounds as FetchInterval.
+    /// The day the next chapter should come, going by past ones. A series that ended has none.
     func expectedRelease(now: Date, calendar: Calendar) -> Date? {
         guard case .online(_, let manga) = book.origin, [0, 1, 3, 4].contains(manga.status),
-              manga.updateStrategy != "ONLY_FETCH_ONCE" else { return nil }
+              manga.updateStrategy != "ONLY_FETCH_ONCE", let (last, days) = rhythm(now: now, calendar: calendar) else { return nil }
+        let elapsed = max(0, calendar.dateComponents([.day], from: last, to: calendar.startOfDay(for: now)).day ?? 0)
+        return calendar.date(byAdding: .day, value: (elapsed / days + 1) * days, to: last)
+    }
+
+    /// The expected day an update waits for. It holds until the title was checked two days after it, so
+    /// that a release that is a day late isn't skipped.
+    func dueRelease(calendar: Calendar) -> Date? {
+        guard let checked, let (last, days) = rhythm(now: checked, calendar: calendar) else { return nil }
+        let elapsed = max(0, (calendar.dateComponents([.day], from: last, to: calendar.startOfDay(for: checked)).day ?? 0) - 1)
+        return calendar.date(byAdding: .day, value: max(1, (elapsed + days - 1) / days) * days, to: last)
+    }
+
+    /// The day of the last release and the days between two of them: the lower median of the recent
+    /// ones, within 1 and 28, as on Android.
+    private func rhythm(now: Date, calendar: Calendar) -> (last: Date, days: Int)? {
         func recent(_ times: [Int64]) -> [Date] {
             let days = Set(times.filter { $0 > 0 && $0 <= now.millis }.map { calendar.startOfDay(for: Date(millis: $0)) })
             return Array(days.sorted(by: >).prefix(chapters.count <= 8 ? 3 : 10))
         }
         let uploads = recent(chapters.map(\.dateUpload))
-        let fetches = recent(chapters.compactMap { android?.chapters[$0.url]?.dateFetch })
+        // A chapter that isn't in the updates was there when the title was added.
+        let fetches = recent(chapters.map { chapter in
+            if let found = android?.chapters[chapter.url]?.dateFetch, found > 0 { return found }
+            return (updates[chapter.url] ?? added)?.millis ?? 0
+        })
         let dates = uploads.count >= 3 ? uploads : fetches
         guard let last = uploads.first ?? fetches.first ?? checked else { return nil }
         var interval = 7
@@ -65,7 +84,7 @@ extension Listing {
         let start = calendar.startOfDay(for: last)
         let elapsed = max(0, calendar.dateComponents([.day], from: start, to: calendar.startOfDay(for: now)).day ?? 0)
         while interval < 28 && elapsed / interval >= 10 { interval = min(28, interval * 2) }
-        return calendar.date(byAdding: .day, value: (elapsed / interval + 1) * interval, to: start)
+        return (start, interval)
     }
 }
 

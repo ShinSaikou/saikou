@@ -13,8 +13,8 @@ struct EntryScreen: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("downloadedOnly") private var offline = false
     @AppStorage(NewTitles.key) private var defaultCategory = NewTitles.ask
-    @AppStorage(ChapterSwipe.rightKey) private var swipeRight = ChapterSwipe.bookmark
-    @AppStorage(ChapterSwipe.leftKey) private var swipeLeft = ChapterSwipe.read
+    @AppStorage(ChapterSwipe.rightKey) private var swipeRight = ChapterSwipe.read
+    @AppStorage(ChapterSwipe.leftKey) private var swipeLeft = ChapterSwipe.bookmark
     private var day = DayStyle()
     private let accounts = TrackerAccounts.shared
     @State private var fetched: Listing?
@@ -469,10 +469,11 @@ struct EntryScreen: View {
         defer { loading = false }
         do {
             let known = Set(item.chapters.map(\.url))
-            let current = library.accept(try await item.refreshed(with: host))
+            let (current, news) = library.accept(try await item.refreshed(with: host))
             fetched = current
             library.failures[current.id] = nil
             let new = current.chapters.count { !known.contains($0.url) }
+            if tell { library.downloadNew(current, news) }
             if tell { notice = new == 0 ? "No new chapters" : new == 1 ? "1 new chapter" : "\(new) new chapters" }
         }
         catch is CancellationError {}

@@ -17,7 +17,6 @@ struct ReaderScreen: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage("downloadAhead") private var ahead = 0
     @AppStorage("downloadedOnly") private var offline = false
     @State private var tab = 0
     /// A chapter that takes long to open gets its bar, to go back by.
@@ -87,7 +86,6 @@ struct ReaderScreen: View {
             model.settings = value
             if old.zones != value.zones || old.invert != value.invert, old.mode.isStrip == value.mode.isStrip { zonesShown = true }
         }
-        .onChange(of: ahead, initial: true) { _, value in model.downloadAhead = value }
         .onChange(of: colors.accent, initial: true) { _, value in model.accent = value }
         .onChange(of: stored.awake, initial: true) { _, value in UIApplication.shared.isIdleTimerDisabled = value }
         .onChange(of: phase) { _, value in
@@ -105,6 +103,7 @@ struct ReaderScreen: View {
         .task(id: runtime.host != nil) {
             model.library = library
             model.downloads = downloads
+            Notices.shared.seen(item.id)
             open()
         }
         .task {

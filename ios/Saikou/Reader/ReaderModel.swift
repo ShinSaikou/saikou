@@ -27,7 +27,6 @@ import SwiftUI
     @ObservationIgnored let images = PageStore()
     @ObservationIgnored var library: Library?
     @ObservationIgnored var downloads: Downloads?
-    @ObservationIgnored var downloadAhead = 0
     @ObservationIgnored var accent = Color.accentColor
     @ObservationIgnored private var host: ExtensionHost?
     @ObservationIgnored private let item: Listing
@@ -192,8 +191,12 @@ import SwiftUI
         case let effect as ReaderEffectSetViewerChapters: viewer?.show(effect.window)
         case let effect as ReaderEffectMoveViewerToPage: viewer?.move(to: effect.page)
         case let effect as ReaderEffectCommitProgress:
-            library?.record(item, chapters[Int(effect.chapter.chapter.id)], page: Int(effect.pageIndex),
-                            count: effect.chapter.pages?.count ?? 0)
+            let page = Int(effect.pageIndex), count = effect.chapter.pages?.count ?? 0
+            library?.record(item, chapters[Int(effect.chapter.chapter.id)], page: page, count: count)
+            library?.downloadAhead(item, page: page, count: count, next: state.window?.nextChapter.map { chapters[Int($0.chapter.id)] },
+                                   copies: ChapterSkips(.standard).copies)
+            if effect.chapterFinished { library?.finished(item, effect.readBack.map { chapters[$0.intValue] }) }
+        case is ReaderEffectDeletePendingChapters: library?.deleteFinished()
         case let effect as ReaderEffectRestartReadTimer: reading = (effect.chapter.chapter.id, .now)
         case is ReaderEffectCommitHistory:
             if let (chapter, since) = reading {
@@ -258,17 +261,5 @@ import SwiftUI
         let position = library?.position(item.book, chapters[Int(id)])
         chapter.requestedPage = Int32(position?.finished == true ? 0 : max(0, position?.page ?? 0))
         send(ReaderEventChapterLoaded(chapter: chapter, requestedPage: chapter.requestedPage))
-        saveUpcoming(after: chapters[Int(id)])
-    }
-
-    /// Reading a downloaded chapter downloads the next ones, when the owner asked for that.
-    private func saveUpcoming(after chapter: SaikouRuntime.Chapter) {
-        guard downloadAhead > 0, let library, !library.incognito, let downloads,
-              case .downloaded = contents[Int64(chapters.firstIndex { $0.url == chapter.url } ?? 0)] else { return }
-        let full = library.listing(item.book)
-        guard let index = full.chapters.firstIndex(where: { $0.url == chapter.url }) else { return }
-        for upcoming in full.chapters.prefix(index).reversed().lazy.filter(full.includesGroup).prefix(downloadAhead) {
-            downloads.start(full, upcoming, library: library)
-        }
     }
 }

@@ -10,14 +10,14 @@ struct SettingsScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     link("Appearance", .palette, "Theme, pure black, date format") { AppearanceScreen() }
-                    link("Library", .collectionsBookmark, "Badges, categories, automatic updates") { LibraryPreferences() }
+                    link("Library", .collectionsBookmark, "Badges, categories, automatic updates, smart update") { LibraryPreferences() }
                     link("Reader", .chromeReaderMode, "Reading mode, display, navigation") { ReaderPreferences() }
-                    link("Downloads", .getApp, "Download queue, storage, download ahead") { DownloadPreferences() }
+                    link("Downloads", .getApp, "Wi-Fi, new chapters, delete after reading") { DownloadPreferences() }
                     link("Tracking", .sync, "Trackers, progress after reading") { TrackingSettings() }
                     link("Browse", .explore, "Languages, mature sources") { BrowsePreferences() }
                     link("Data", .storage, "Backups, storage usage, cover cache") { StorageScreen() }
                     link("Sync", .cloudSync, "Google Drive or WebDAV, last sync report") { SyncScreen() }
-                    link("Security and privacy", .security, "App lock, hide app preview, incognito") { PrivacyPreferences() }
+                    link("Security and privacy", .security, "App lock, notifications, hide app preview, incognito") { PrivacyPreferences() }
                     link("Advanced", .code, "Diagnostics, extension runtime, storage") {
                         SettingsPage("Advanced") {
                             OptionLink("Diagnostics", .bugReport) { DiagnosticsScreen() }
@@ -39,28 +39,48 @@ struct SettingsScreen: View {
 
 private struct LibraryPreferences: View {
     @Environment(Library.self) private var library
-    @AppStorage("refreshChapters") private var refresh = false
     @AppStorage(NewTitles.key) private var defaultCategory = NewTitles.ask
-    @AppStorage(ChapterSwipe.leftKey) private var left = ChapterSwipe.read
-    @AppStorage(ChapterSwipe.rightKey) private var right = ChapterSwipe.bookmark
+    @AppStorage(ChapterSwipe.leftKey) private var left = ChapterSwipe.bookmark
+    @AppStorage(ChapterSwipe.rightKey) private var right = ChapterSwipe.read
     @State private var options = LibraryDisplay.load()
+    @State private var rules = UpdateRules.load()
     var body: some View {
         SettingsPage("Library") {
             badge("Show unread badges", "Display unread chapter counts", $options.showUnread)
             badge("Show download badges", "Display available downloaded chapters", $options.showDownloads)
             if !library.shelves.isEmpty { categories }
-            Toggle(isOn: $refresh) {
-                Text("Automatic library update")
-                Text("iOS chooses when to check for new chapters").font(.footnote).foregroundStyle(.secondary)
-            }.onChange(of: refresh) { _, enabled in
-                do { try ChapterRefresh.schedule() }
-                catch { if enabled { refresh = false; library.error = error.localizedDescription } }
+            ChipRow("Automatic library update", [0, 12, 24, 48], value: $rules.hours, inset: 0) { $0 == 0 ? "Off" : "\($0) h" }
+            if rules.hours > 0 {
+                Text("iOS chooses the time for it. An update that is due also runs when Saikou is opened.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                NoticesDenied()
             }
             LastUpdate().font(.subheadline).foregroundStyle(.secondary)
-            swipe("Chapter on swipe to right", $right)
+            ChipRow("Automatic updates device restrictions", [
+                ("Only on Wi-Fi", $rules.wifi), ("Only on unmetered network", $rules.unmetered), ("When charging", $rules.charging)
+            ], inset: 0).disabled(rules.hours == 0)
+            CategoryRow("Categories", note: "Entries in excluded categories will not be updated even if they are also in included categories.",
+                        rule: $rules.categories)
+            Toggle(isOn: $rules.details) {
+                Text("Refresh entry details")
+                Text("Also fetch cover, description and status on an automatic run").font(.footnote).foregroundStyle(.secondary)
+            }
+            ChipRow("Smart update", [
+                ("Skip entries with unread chapter(s)", $rules.skipUnread), ("Skip unstarted entries", $rules.skipUnstarted),
+                ("Skip entries with “Completed” status", $rules.skipCompleted), ("Predict next release time", $rules.skipUndue)
+            ], inset: 0)
             swipe("Chapter on swipe to left", $left)
+            swipe("Chapter on swipe to right", $right)
+            ChipRow("Mark duplicate read chapter as read", [
+                ("After reading a chapter", $rules.copiesAfterReading), ("After fetching new chapter", $rules.copiesWhenFound)
+            ], inset: 0)
         }
         .onChange(of: options) { _, value in value.save() }
+        .onChange(of: rules) { old, value in
+            value.save()
+            if old.hours == 0, value.hours > 0 { Task { await Notices.shared.allow() } }
+            AutomaticUpdate.schedule()
+        }
     }
 
     private var categories: some View {
@@ -85,23 +105,73 @@ private struct LibraryPreferences: View {
 
 private struct DownloadPreferences: View {
     @Environment(Downloads.self) private var downloads
-    @AppStorage("downloadAhead") private var ahead = 0
+    @State private var rules = DownloadRules.load()
     @AppStorage(Downloads.wifiOnly) private var wifiOnly = true
+    private static let slots = ["Last read chapter", "Second to last read chapter", "Third to last read chapter",
+                                "Fourth to last read chapter", "Fifth to last read chapter"]
+
     var body: some View {
         SettingsPage("Downloads") {
-            Toggle("Only download over Wi-Fi", isOn: $wifiOnly).onChange(of: wifiOnly) { downloads.review() }
-            OptionLink("Download queue", .getApp) { DownloadQueue() }
-            OptionLink("Data and storage", .storage) { StorageScreen() }
-            ChipRow("Auto download while reading", [0, 2, 3, 5, 10], value: $ahead, inset: 0) {
+            Toggle(isOn: $wifiOnly) {
+                Text("Only download over Wi-Fi")
+                Text("Downloads wait for Wi-Fi. A change applies at once, to downloads running or waiting").font(.footnote).foregroundStyle(.secondary)
+            }.onChange(of: wifiOnly) { downloads.review() }
+            SliderRow("Pages downloaded at once", 1...15, value: $rules.pages)
+            Divider()
+            SectionCaption("Delete chapters", accent: true)
+            Toggle("After manually marked as read", isOn: $rules.deleteMarked)
+            ChipRow("After reading automatically delete", Array(-1..<Self.slots.count), value: $rules.deleteRead, inset: 0) {
+                $0 < 0 ? "Disabled" : Self.slots[$0]
+            }
+            Toggle("Allow deleting bookmarked chapters", isOn: $rules.deleteBookmarked)
+            CategoryRow("Excluded categories", note: "Chapters of entries in these categories are only deleted by hand.", keys: $rules.keep)
+            Divider()
+            Toggle(isOn: $rules.new) {
+                Text("Download new chapters")
+                Text("Queue the new chapters an update or a refresh finds for library entries").font(.footnote).foregroundStyle(.secondary)
+            }
+            Toggle(isOn: $rules.skipCopies) {
+                Text("Skip downloading duplicate read chapters")
+                Text("Leave out a new chapter whose number a read chapter already has").font(.footnote).foregroundStyle(.secondary)
+            }.disabled(!rules.new)
+            CategoryRow("Categories", note: "Entries in excluded categories will not be downloaded even if they are also in included categories.",
+                        rule: $rules.categories).disabled(!rules.new).opacity(rules.new ? 1 : 0.38)
+            ChipRow("Auto download while reading", [0, 2, 3, 5, 10], value: $rules.ahead, inset: 0) {
                 $0 == 0 ? "Disabled" : "Next \($0) unread chapters"
             }
+            Divider()
+            OptionLink("Download queue", .getApp) { DownloadQueue() }
+            OptionLink("Data and storage", .storage) { StorageScreen() }
         }
+        .onChange(of: rules) { old, value in
+            value.save()
+            if !old.new && value.new || old.ahead == 0 && value.ahead > 0 { Task { await Notices.shared.allow() } }
+        }
+    }
+}
+
+/// Leads to the phone's settings when Saikou may not notify.
+private struct NoticesDenied: View {
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.openURL) private var openURL
+    @State private var denied = false
+
+    var body: some View {
+        Group {
+            if denied {
+                Button {
+                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                } label: { OptionRow("Allow notifications", .errorOutline, "Saikou can’t tell you about new chapters. Turn notifications on in the iPhone’s settings") }
+                    .buttonStyle(.plain)
+            }
+        }.task(id: phase) { denied = await Notices.shared.denied() }
     }
 }
 
 private struct PrivacyPreferences: View {
     @AppStorage("privacy.hide") private var hide = false
     @AppStorage("privacy.lock") private var lock = false
+    @AppStorage(Notices.hiddenKey) private var quiet = false
     @Environment(Library.self) private var library
     @State private var checking = false
     var body: some View {
@@ -118,6 +188,7 @@ private struct PrivacyPreferences: View {
             })).disabled(checking)
             Text("Require device authentication when opening Saikou or returning from the background.").font(.footnote)
             Toggle("Hide preview in app switcher", isOn: $hide).disabled(lock)
+            Toggle("Hide notification content", isOn: $quiet).onChange(of: quiet) { if quiet { Notices.shared.withdraw() } }
             Toggle("Incognito", isOn: $library.incognito)
         }
     }

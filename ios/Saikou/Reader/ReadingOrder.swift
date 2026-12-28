@@ -14,9 +14,15 @@ extension Listing {
                 && display[.bookmarked].matches(library.bookmarked(self, chapter))
         }
         guard list.contains(where: { $0.url == opened.url }) else { return [opened] }
-        guard skips.copies else { return list }
-        let copies = Dictionary(grouping: list) { $0.chapterNumber }
-        return list.filter { chapter in
+        return skips.copies ? list.withoutCopies(near: opened) : list
+    }
+}
+
+extension [Chapter] {
+    /// One chapter for each number: the one that is open, else its group's, else the first.
+    func withoutCopies(near opened: Chapter) -> [Chapter] {
+        let copies = Dictionary(grouping: self) { $0.chapterNumber }
+        return filter { chapter in
             // A chapter without a number is nobody's copy.
             guard chapter.chapterNumber >= 0, let same = copies[chapter.chapterNumber] else { return true }
             let best = same.first { $0.url == opened.url } ?? same.first { $0.scanlator == opened.scanlator } ?? same[0]

@@ -70,22 +70,23 @@ final class DownloadQueueTests {
         let downloads = Downloads(file: file)
         let item = listing()
         downloads.start(item, .next(3), library: library)
+        // Queued chapters aren't "next" any more, so asking again takes the three after them.
         downloads.start(item, .next(3), library: library)
         downloads.start(Listing(book: Book(filename: "a", title: "A", pages: 1), chapters: []),
                         Chapter(url: "/1", name: "local"), library: library)
-        #expect(names(downloads) == ["1", "2", "3"])
+        #expect(names(downloads) == ["1", "2", "3", "4", "5", "6"])
         // A queued title is saved, so it is there after a restart.
         #expect(library.listings[item.id] != nil)
         downloads.paused = true
         let restored = Downloads(file: file)
         #expect(restored.paused)
-        #expect(names(restored) == ["1", "2", "3"])
+        #expect(names(restored) == ["1", "2", "3", "4", "5", "6"])
         #expect(!restored.running)
 
         restored.cancel(restored.jobs[1].id)
-        #expect(names(Downloads(file: file)) == ["1", "3"])
+        #expect(names(Downloads(file: file)) == ["1", "3", "4", "5", "6"])
         restored.startNow(restored.jobs[1].id)
-        #expect(names(restored) == ["3", "1"])
+        #expect(names(restored) == ["3", "1", "4", "5", "6"])
         #expect(!restored.paused && !Downloads(file: file).paused)
         restored.clearQueue()
         #expect(restored.jobs.isEmpty)

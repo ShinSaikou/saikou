@@ -14,9 +14,13 @@ A SwiftUI manga reader for iOS 26 and later. The embedded Java VM runs third-par
   what lies between them. The bar then has what can be done with the selection.
 - Open a title to save it to Library or read a chapter. Tap the circle on a chapter to download it, or
   swipe the chapter to bookmark it or mark it as read. **More > Settings > Library** chooses what the
-  swipes do. **More > Download queue** pauses downloads and tries failed ones again. Two chapters can
-  download at a time, on Wi-Fi only unless **More > Settings > Downloads** says otherwise. The queue
-  goes on when the app opens again.
+  swipes do. **More > Download queue** pauses downloads and tries failed ones again. One chapter
+  downloads at a time, several of its pages at once, on Wi-Fi only unless **More > Settings >
+  Downloads** says otherwise. The queue goes on for a while after you leave the app, where iOS shows how
+  far it is, and otherwise when the app opens again.
+- **More > Settings > Downloads** also downloads new chapters and the next ones while you read, and
+  deletes chapters that were read or marked as read. Categories, and bookmarked chapters, can be kept out
+  of it. All of that is off until you turn it on.
 - The filter button on a title filters, sorts and displays its chapters. When the source provides
   several translation groups, some can be hidden on this device. Tap the cover to see it whole, save or
   share it, or choose another picture for it.
@@ -24,6 +28,11 @@ A SwiftUI manga reader for iOS 26 and later. The embedded Java VM runs third-par
   chapters. **Stop** keeps completed checks. The exclamation mark lists the titles that could not be checked,
   until they can be. Several new chapters of one title share a row, which opens with a tap. The
   calendar shows estimates from recent chapter dates.
+- **More > Settings > Library > Automatic library update** checks on its own every 12, 24 or 48 hours,
+  and can wait for Wi-Fi or the charger. iOS chooses the moment, and an update that is due runs when the
+  app is opened. **Smart update** leaves out titles with unread chapters, titles not started, completed
+  ones, and those whose next release isn't due. The Updates page says how many. New chapters, updates and
+  downloads that failed are told as notifications, whose content **Security and privacy** can hide.
 - **History** has one row per title. A tap goes on reading, the cover opens the title, and the trash
   button takes it out of the history. Chapters stay read.
 - Reading works the way it does on Android, from the same code. Tap the left or right of a page to turn
@@ -55,7 +64,7 @@ A SwiftUI manga reader for iOS 26 and later. The embedded Java VM runs third-par
   numbers unique to both titles match. The preview defaults to keeping both titles. Downloads
   and notes stay attached to the original. You can also start from a title's menu.
 - **More > Settings > Security and privacy** offers device authentication and a hidden app
-  switcher preview. Enabling app lock requires device authentication.
+  switcher preview, and notifications without their content. Enabling app lock requires device authentication.
 - Tap the filter icon in **Library** for **Filter**, **Sort** and **Display**. Choose a compact,
   comfortable or cover-only grid, or a list. Set columns, badges, category counts and per-title
   reading shortcuts. Swipe sideways between categories or tap the category name.
@@ -98,8 +107,6 @@ A SwiftUI manga reader for iOS 26 and later. The embedded Java VM runs third-par
   sent waits on the device, unless the tracker no longer has the entry. **Compare with** a tracker lists
   the titles where it and the app disagree, and changes only what you choose. Chapters marked as read in
   **Updates** or **Library** aren't sent. Tokens and WebDAV passwords are stored in Keychain.
-- **More > Settings > Library > Background chapter updates** requests occasional refreshes of saved online titles.
-  iOS chooses the timing. Manual refresh remains available in **Updates**.
 - In **Browse**, open an HTTPS source and choose **⋮ > Open in WebView** to complete a website prompt manually.
   **Use session** asks before sharing cookies for that host with the extension. Extensions that run a
   web page of their own say that they can't on iOS yet.

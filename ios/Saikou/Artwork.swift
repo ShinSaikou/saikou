@@ -193,7 +193,11 @@ actor Artwork {
         return .downloaded(folder, count)
     }
 
-    func download(_ book: Book, _ chapter: Chapter, host: ExtensionHost,
+    static var freeSpace: Int64? {
+        (try? URL.applicationSupportDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+    }
+
+    func download(_ book: Book, _ chapter: Chapter, host: ExtensionHost, atOnce limit: Int = 1,
                   progress: @MainActor @Sendable (_ done: Int, _ count: Int) -> Void) async throws {
         guard case .online(let source, _) = book.origin else { return }
         let pages = try await host.pages(ChapterParams(sourceId: source.id, chapter: chapter))
@@ -201,13 +205,20 @@ actor Artwork {
         let staging = files.temporaryDirectory.appending(path: UUID().uuidString)
         try files.createDirectory(at: staging, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: staging) }
-        for (index, page) in pages.enumerated() {
-            try Task.checkCancellation()
-            let file = try await host.fetchImage(PageParams(sourceId: source.id, page: page))
-            let data = try consume(file, host: host)
-            guard CGImageSourceCreateWithData(data as CFData, nil) != nil else { throw ComicError.unreadable }
-            try data.write(to: staging.appending(path: "\(index)"))
-            await progress(index + 1, pages.count)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for index in pages.indices {
+                // Pages come in as they are done, so any of them makes room for the next one.
+                if index >= max(1, limit) {
+                    try await group.next()
+                    await progress(index - max(1, limit) + 1, pages.count)
+                }
+                group.addTask { try await self.save(PageParams(sourceId: source.id, page: pages[index]), to: staging.appending(path: "\(index)"), host: host) }
+            }
+            var done = max(0, pages.count - max(1, limit))
+            while try await group.next() != nil {
+                done += 1
+                await progress(done, pages.count)
+            }
         }
         try Task.checkCancellation()
         try JSONEncoder().encode(pages.count).write(to: staging.appending(path: "count"))
@@ -217,6 +228,18 @@ actor Artwork {
         values.isExcludedFromBackup = true
         try directory.setResourceValues(values)
         try files.moveItem(at: staging, to: directory.appending(path: Self.key(book, chapter)))
+    }
+
+    /// A page that fails is asked for again, twice, after a pause.
+    private func save(_ page: PageParams, to file: URL, host: ExtensionHost, tries: Int = 3) async throws {
+        do {
+            let data = try consume(try await host.fetchImage(page), host: host)
+            guard CGImageSourceCreateWithData(data as CFData, nil) != nil else { throw ComicError.unreadable }
+            try data.write(to: file)
+        } catch let error as HostError where error.retryable && tries > 1 {
+            try await Task.sleep(for: .seconds(tries == 3 ? 2 : 4))
+            try await save(page, to: file, host: host, tries: tries - 1)
+        }
     }
 
     func clearCaches() throws {

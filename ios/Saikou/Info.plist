@@ -8,9 +8,16 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Use Face ID to unlock Saikou when app lock is enabled.</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
-	<array><string>com.shinsaikou.refresh</string></array>
+	<array>
+		<string>com.shinsaikou.refresh</string>
+		<string>com.shinsaikou.update</string>
+		<string>com.shinsaikou.work.*</string>
+	</array>
 	<key>UIBackgroundModes</key>
-	<array><string>fetch</string></array>
+	<array>
+		<string>fetch</string>
+		<string>processing</string>
+	</array>
 	<key>UTImportedTypeDeclarations</key>
 	<array>
 		<dict>

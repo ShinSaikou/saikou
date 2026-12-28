@@ -17,6 +17,7 @@ private actor Checker: ChapterProvider {
 }
 
 @MainActor
+@Suite(SharedUpdateMarks())
 struct LibraryHistoryTests {
     private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
 
@@ -128,6 +129,7 @@ struct LibraryHistoryTests {
     @Test func failuresStayUntilALaterCheckWorksAndGroupBySource() async {
         defer { cleanUp() }
         let library = Library(folder: folder)
+        library.updateRules = { UpdateRules() }
         let items = [title("b2"), title("a10"), title("a2"), title("other", source: 2), title("fine", source: 2)]
         for item in items { library.save(item) }
         let host = Checker(broken: ["/b2", "/a10", "/a2", "/other"])

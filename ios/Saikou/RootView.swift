@@ -22,6 +22,13 @@ struct RootView: View {
     @State private var tab: AppTab = LaunchOptions.opensRuntimeStatus ? .more : .library
     @State private var opensRuntime = LaunchOptions.opensRuntimeStatus
     @Namespace private var selection
+    // Where a notification led.
+    @State private var reading: ChapterLink?
+    @State private var details: Book?
+    @State private var errors = false
+    @State private var queue = false
+    /// A new one starts the screens over.
+    @State private var round = 0
 
     var body: some View {
         NavigationStack {
@@ -45,7 +52,16 @@ struct RootView: View {
             }
             .screenSurface()
             .navigationDestination(isPresented: $opensRuntime) { RuntimeStatusScreen() }
+            .navigationDestination(isPresented: $queue) { DownloadQueue() }
+            .navigationDestination(item: $details) { EntryScreen(book: $0) }
         }
+        .id(round)
+        .sheet(isPresented: $errors) { UpdateErrors() }
+        .fullScreenCover(item: $reading) {
+            let book = $0.book
+            ReaderScreen(item: library.listing(book), chapter: $0.chapter) { details = book }
+        }
+        .task(id: Route.shared.turn) { await follow() }
         .task(id: runtime.host != nil) {
             guard let host = runtime.host else { return }
             let events = host.events
@@ -60,6 +76,29 @@ struct RootView: View {
         .alert("Saikou", isPresented: Binding(get: { library.error != nil }, set: { if !$0 { library.error = nil } })) {
             Button("OK") { library.error = nil }
         } message: { Text(library.error ?? "") }
+    }
+
+    private var covered: Bool {
+        UIApplication.shared.connectedScenes.contains { ($0 as? UIWindowScene)?.keyWindow?.rootViewController?.presentedViewController != nil }
+    }
+
+    private func follow() async {
+        guard let place = Route.shared.take() else { return }
+        // Closes whatever is open, or a second reader would have to open over the first.
+        (reading, details, errors, queue) = (nil, nil, false, false)
+        round += 1
+        for _ in 0..<40 {
+            // Another place was asked for meanwhile.
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+            if !covered { break }
+        }
+        switch place {
+        case .reader(let link): reading = link
+        case .title(let book): details = book
+        case .updates: tab = .updates
+        case .errors: (tab, errors) = (.updates, true)
+        case .queue: queue = true
+        }
     }
 
     private var pages: some View {

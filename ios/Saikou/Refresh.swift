@@ -52,26 +52,64 @@ struct UpdateFailure: Codable, Equatable {
 
 extension Library {
     static let lastUpdate = "library.lastUpdate"
+    /// The titles an automatic update still had to check when it was interrupted.
+    private static let unfinished = "library.unfinished"
 
-    /// Looks for new chapters in the whole library, or in the titles of `only`.
-    func refreshAll(_ host: any ChapterProvider, only: Set<String>? = nil, timeout: Duration = .seconds(90)) async {
+    /// Whether an automatic update stopped before its last title.
+    static var interrupted: Bool { UserDefaults.standard.stringArray(forKey: unfinished)?.isEmpty == false }
+
+    /// Looks for new chapters in the library, or in the titles of `only`. An `automatic` update leaves
+    /// out what the settings tell it to, and goes on where the last one was interrupted.
+    func refreshAll(_ host: any ChapterProvider, only: Set<String>? = nil, automatic: Bool = false,
+                    timeout: Duration = .seconds(90)) async {
         guard !refreshing, !Task.isCancelled else { return }
-        let items = favorites.filter { !$0.book.isLocal && only?.contains($0.id) != false }
+        let rules = updateRules(), defaults = UserDefaults.standard
+        let rest = automatic ? defaults.stringArray(forKey: Self.unfinished).map(Set.init) ?? [] : []
+        var skipped: [String: Int] = [:]
+        let items = favorites.filter { item in
+            guard !item.book.isLocal, only.map({ $0.contains(item.id) }) ?? rules.categories.allows(shelfKeys(item)) else { return false }
+            guard let reason = skip(item, automatic: automatic) else { return rest.isEmpty || rest.contains(item.id) }
+            skipped[reason.rawValue, default: 0] += 1
+            return false
+        }
+        if automatic, rest.isEmpty { defaults.set(try? JSONEncoder().encode(skipped), forKey: Self.skippedKey) }
         refreshStatus = RefreshStatus(total: items.count)
-        guard !items.isEmpty else { return }
-        let task = Task { await runRefresh(items, host: host, timeout: timeout) }
+        // An update that was stopped by hand leaves the next automatic one its time.
+        defer {
+            if only == nil, automatic || refreshStatus?.stopped != true { defaults.set(Date.now.timeIntervalSince1970, forKey: Self.lastUpdate) }
+        }
+        guard !items.isEmpty else {
+            if automatic { defaults.removeObject(forKey: Self.unfinished) }
+            return
+        }
+        unchecked = Set(items.map(\.id))
+        if automatic { keepUnchecked() }
+        found = []
+        let work = UIApplication.shared.applicationState == .background ? nil
+            : BackgroundWork("update", title: "Updating library", shown: !automatic) { [weak self] _ in self?.refreshTask?.cancel() }
+        updateWork = work
+        let task = Task { await runRefresh(items, host: host, details: automatic && rules.details, automatic: automatic, timeout: timeout) }
         refreshTask = task
-        defer { refreshTask = nil }
+        defer {
+            refreshTask = nil
+            work?.end()
+            updateWork = nil
+        }
         await withTaskCancellationHandler {
             await task.value
         } onCancel: { task.cancel() }
+        if automatic { defaults.set(refreshStatus?.stopped == true ? Array(unchecked) : nil, forKey: Self.unfinished) }
+        Notices.shared.chapters(found)
+        Notices.shared.updateFailed(refreshStatus?.failed ?? 0)
     }
 
-    private func runRefresh(_ items: [Listing], host: any ChapterProvider, timeout: Duration) async {
+    /// iOS can end the app in the middle of an update, so what is left is written down on the way.
+    private func keepUnchecked() { UserDefaults.standard.set(Array(unchecked), forKey: Self.unfinished) }
+
+    private func runRefresh(_ items: [Listing], host: any ChapterProvider, details: Bool, automatic: Bool, timeout: Duration) async {
         defer {
             refreshStatus?.active = [:]
             refreshStatus?.stopped = Task.isCancelled
-            if !Task.isCancelled { UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: Self.lastUpdate) }
         }
         let sources: [Source]
         do {
@@ -82,7 +120,7 @@ extension Library {
         }
         let live = Dictionary(sources.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var queues: [String: [Listing]] = [:]
-        for item in items {
+        for item in items.sorted(by: { $0.book.title.localizedStandardCompare($1.book.title) == .orderedAscending }) {
             if case .online(let source, _) = item.book.origin { queues[source.id, default: []].append(item) }
         }
 
@@ -98,29 +136,41 @@ extension Library {
                 }
                 if running == 4 { await group.next() } else { running += 1 }
                 _ = group.addTaskUnlessCancelled {
-                    await self.check(queue, source: source, host: host, timeout: timeout)
+                    await self.check(queue, source: source, host: host, details: details, automatic: automatic, timeout: timeout)
                 }
             }
         }
     }
 
-    private func check(_ queue: [Listing], source: Source, host: any ChapterProvider, timeout: Duration) async {
+    private func check(_ queue: [Listing], source: Source, host: any ChapterProvider, details: Bool, automatic: Bool, timeout: Duration) async {
         defer { refreshStatus?.active[source.id] = nil }
         var timeouts = 0
         for (index, queued) in queue.enumerated() {
             guard !Task.isCancelled else { return }
+            // The network it may use was left meanwhile.
+            if automatic, let path = downloads?.path, !AutomaticUpdate.allowed(updateRules(), path) { refreshTask?.cancel(); return }
+            if automatic, unchecked.count % 20 == 0 { keepUnchecked() }
             guard let item = listings[queued.id], item.added != nil else {
                 refreshStatus?.completed += 1
+                unchecked.remove(queued.id)
                 continue
             }
             refreshStatus?.active[source.id] = "\(source.name) · \(item.book.title)"
+            if let status = refreshStatus {
+                updateWork?.update(done: Double(status.completed), of: status.total, title: "Updating library", detail: Notices.hidden ? "" : item.book.title)
+            }
             do {
-                let fetched = try await item.refreshed(with: host, liveSource: source, timeout: timeout)
+                let fetched = try await item.refreshed(with: host, liveSource: source, details: details, timeout: timeout)
                 try Task.checkCancellation()
-                let saved = accept(fetched)
-                refreshStatus?.newChapters += saved.updates.values.count { $0 == fetched.checked }
+                let (saved, news) = accept(fetched)
+                refreshStatus?.newChapters += news.count
+                if !news.isEmpty {
+                    found.append((saved, news))
+                    downloadNew(saved, news)
+                }
                 refreshStatus?.completed += 1
                 failures[item.id] = nil
+                unchecked.remove(item.id)
                 timeouts = 0
             } catch {
                 guard !Task.isCancelled else { return }
@@ -145,6 +195,7 @@ extension Library {
     private func fail(_ items: [Listing], _ reason: String) {
         refreshStatus?.completed += items.count
         refreshStatus?.failed += items.count
+        unchecked.subtract(items.map(\.id))
         for item in items { failures[item.id] = UpdateFailure(source: item.book.subtitle, reason: reason) }
     }
 

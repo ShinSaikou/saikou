@@ -40,13 +40,18 @@ enum UpdateRow: Identifiable {
     }
 }
 
-/// When the library was last checked for chapters.
+/// When the library was last checked for chapters, and what that left out.
 struct LastUpdate: View {
+    var skips = false
     @AppStorage(Library.lastUpdate) private var time = 0.0
+    @AppStorage(Library.skippedKey) private var skipped = Data()
 
     var body: some View {
-        // A new minute gives a new text.
-        TimelineView(.everyMinute) { _ in Text("Library last updated: \(ago)") }
+        VStack(alignment: .leading, spacing: 4) {
+            // A new minute gives a new text.
+            TimelineView(.everyMinute) { _ in Text("Library last updated: \(ago)") }
+            if skips, let text = Library.skippedText(skipped) { Text(text) }
+        }
     }
 
     private var ago: String {
@@ -86,7 +91,7 @@ struct UpdatesScreen: View {
             && started.matches(position?.finished != true && (position?.page ?? 0) > 0)
             && bookmarked.matches(library.bookmarked(item, link.chapter))
             && downloaded.matches(downloads.keys.contains(Artwork.key(link.book, link.chapter)))
-            && (category.isEmpty || item.categories?.contains { SyncCategory.key(for: $0) == category } == true)
+            && (category.isEmpty || library.shelfKeys(item).contains(category))
     }
 
     var body: some View {
@@ -96,7 +101,7 @@ struct UpdatesScreen: View {
             if selection.active { selectionBar(links) } else { bar }
             RefreshBanner()
             List {
-                LastUpdate().italic().font(.subheadline).padding(.horizontal, 16).padding(.vertical, 8)
+                LastUpdate(skips: true).italic().font(.subheadline).padding(.horizontal, 16).padding(.vertical, 8)
                     .listRowBackground(colors.surface).modifier(BareRow())
                 if links.isEmpty {
                     NoResults(title: filtered ? "No chapters match the active filters." : "New chapters from library updates appear here.")

@@ -178,26 +178,36 @@ func savePicture(_ file: URL) async -> Bool {
 
 // MARK: Settings
 
-/// A setting with a chip for each choice.
+/// A setting with a chip for each choice, or for each of several switches.
 struct ChipRow<Value: Hashable>: View {
     let title: String
     let values: [Value]
     let inset: CGFloat
     let name: (Value) -> String
-    @Binding var value: Value
+    let selected: (Value) -> Bool
+    let pick: (Value) -> Void
     @Environment(\.palette) private var colors
     @Environment(\.isEnabled) private var enabled
 
     init(_ title: String, _ values: [Value], value: Binding<Value>, inset: CGFloat = 24, name: @escaping (Value) -> String) {
         (self.title, self.values, self.inset, self.name) = (title, values, inset, name)
-        _value = value
+        selected = { $0 == value.wrappedValue }
+        pick = { value.wrappedValue = $0 }
+    }
+
+    init(_ title: String, _ switches: [(name: String, on: Binding<Bool>)], inset: CGFloat = 24) where Value == Int {
+        (self.title, self.inset) = (title, inset)
+        values = Array(switches.indices)
+        name = { switches[$0].name }
+        selected = { switches[$0].on.wrappedValue }
+        pick = { switches[$0].on.wrappedValue.toggle() }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(colors.muted)
             TagFlow {
-                ForEach(values, id: \.self) { choice in Chip(name(choice), selected: choice == value) { value = choice } }
+                ForEach(values, id: \.self) { choice in Chip(name(choice), selected: selected(choice)) { pick(choice) } }
             }
         }.opacity(enabled ? 1 : 0.38).padding(.horizontal, inset).padding(.vertical, 8)
             .accessibilityElement(children: .contain).accessibilityLabel(title)

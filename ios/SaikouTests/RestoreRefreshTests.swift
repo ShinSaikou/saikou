@@ -66,6 +66,7 @@ private actor TestHost: CatalogHost, ChapterProvider {
 }
 
 @MainActor
+@Suite(SharedUpdateMarks())
 struct RestoreRefreshTests {
     private func title(_ id: Int64, url: String = "/book", baseline: Bool = true) -> Listing {
         let book = Book(source: .restored(id: id, name: "Same name"), manga: Manga(url: url, title: "Test"))
@@ -199,6 +200,7 @@ struct RestoreRefreshTests {
         let path = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: path) }
         let library = Library(folder: path)
+        library.updateRules = { UpdateRules() }
         let saved = title(1)
         library.save(saved)
         library.save(title(1, url: "/no-baseline", baseline: false))
@@ -223,6 +225,7 @@ struct RestoreRefreshTests {
         let path = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: path) }
         let library = Library(folder: path)
+        library.updateRules = { UpdateRules() }
         let host = TestHost(live: [1, 2, 3].map { .restored(id: $0, name: "Source") })
         for item in [title(1), title(2), title(2, url: "/2"), title(2, url: "/3"), title(3)] { library.save(item) }
         await library.refreshAll(host, timeout: .milliseconds(150))
@@ -240,6 +243,7 @@ struct RestoreRefreshTests {
         let path = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: path) }
         let library = Library(folder: path)
+        library.updateRules = { UpdateRules() }
         let host = TestHost(live: [.restored(id: 2, name: "Offline")])
         library.save(title(2))
         let run = Task { await library.refreshAll(host) }
