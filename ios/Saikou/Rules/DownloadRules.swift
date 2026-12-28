@@ -104,6 +104,15 @@ extension Library {
         staged = []
     }
 
+    /// Chapters came to other addresses. What is downloaded of them goes along, and what was to be deleted still is.
+    func moveDownloads(_ item: Listing, _ moves: [(old: Chapter, new: Chapter)]) {
+        downloads?.move(item.book, moves)
+        let urls = Dictionary(moves.map { ($0.old.url, $0.new.url) }) { first, _ in first }
+        if staged.contains(where: { $0.book == item.id && urls[$0.url] != nil }) {
+            staged = Set(staged.map { $0.book == item.id ? StagedChapter(book: $0.book, url: urls[$0.url] ?? $0.url) : $0 })
+        }
+    }
+
     /// Kept until the next time a reader closes, if the app ends before this one does.
     private var staged: Set<StagedChapter> {
         get { UserDefaults.standard.data(forKey: StagedChapter.key).flatMap { try? JSONDecoder().decode(Set<StagedChapter>.self, from: $0) } ?? [] }

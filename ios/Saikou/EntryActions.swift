@@ -126,7 +126,7 @@ struct SnackBar: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Text(text).font(.subheadline).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            Text(text).font(.subheadline).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             if let button {
                 Button(button, action: action).font(.subheadline.weight(.bold)).frame(minWidth: 56, minHeight: 48)
             }

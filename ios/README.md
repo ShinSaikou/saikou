@@ -60,9 +60,11 @@ A SwiftUI manga reader for iOS 26 and later. The embedded Java VM runs third-par
   imported from Files as one more source. Hold a source to pin or disable it. The search icon searches
   all sources, or only the pinned ones. The filter icon chooses languages and sources. A source's menu
   has its settings and its website.
-- **Browse > Migrate** finds a replacement for one title at a time. Only positive chapter
-  numbers unique to both titles match. The preview defaults to keeping both titles. Downloads
-  and notes stay attached to the original. You can also start from a title's menu.
+- **Browse > Migrate** moves titles to another source, one or many at once. Tick them, choose the
+  sources to search and their order, and what to take along: chapters, categories, cover, downloads
+  and notes. The list shows what was found for each title. Search again by hand, leave a title out,
+  or migrate or copy it alone. Then **Migrate** replaces the old titles and **Copy** keeps both.
+  Select titles in Library, open a title's menu, or use an update error to start from there.
 - **More > Settings > Security and privacy** offers device authentication and a hidden app
   switcher preview, and notifications without their content. Enabling app lock requires device authentication.
 - Tap the filter icon in **Library** for **Filter**, **Sort** and **Display**. Choose a compact,

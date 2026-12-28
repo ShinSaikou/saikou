@@ -246,6 +246,45 @@ final class Downloads {
         remove(keys.filter { $0.hasPrefix(item.id) }, library: library)
     }
 
+    /// Gives what is downloaded, or waits to be, to the new addresses of chapters.
+    func move(_ book: Book, _ moves: [(old: Chapter, new: Chapter)]) {
+        for (old, new) in moves {
+            let (from, to) = (Artwork.key(book, old), Artwork.key(book, new))
+            guard !keys.contains(to) else { continue }
+            if keys.contains(from) {
+                let files = [from, to].map { Artwork.downloads.appending(path: $0) }
+                guard (try? FileManager.default.moveItem(at: files[0], to: files[1])) != nil else { continue }
+                keys.remove(from)
+                keys.insert(to)
+            } else if tasks[from] == nil, job(to) == nil, let index = jobs.firstIndex(where: { $0.id == from }) {
+                jobs[index] = Job(book: book, chapter: new, failure: jobs[index].failure)
+            }
+        }
+    }
+
+    /// Gives the downloaded chapters of a title to the same chapters of another one, and returns those
+    /// that stayed behind.
+    @discardableResult
+    func transfer(from old: Listing, to new: Listing, move: Bool) async -> Set<String> {
+        if move { for job in jobs where job.book.id == old.id { cancel(job.id) } }
+        var left = old.chapters.filter { keys.contains(Artwork.key(old.book, $0)) }
+        var free = Dictionary(grouping: new.chapters.filter { $0.chapterNumber >= 0 && !keys.contains(Artwork.key(new.book, $0)) }, by: \.chapterNumber)
+        // A chapter of the same group first, so that none takes the place of another one.
+        for sameGroup in [true, false] {
+            for chapter in left {
+                guard let index = free[chapter.chapterNumber]?.firstIndex(where: { !sameGroup || $0.scanlator == chapter.scanlator }),
+                      let match = free[chapter.chapterNumber]?.remove(at: index) else { continue }
+                let (from, to) = (Artwork.key(old.book, chapter), Artwork.key(new.book, match))
+                guard (try? await Artwork.shared.transferDownload(from, to: to, move: move)) != nil else { continue }
+                left.removeAll { $0.url == chapter.url }
+                if job(to) != nil { cancel(to) }
+                if keys.insert(to).inserted { counts[new.id, default: 0] += 1 }
+                if move, keys.remove(from) != nil { counts[old.id, default: 1] -= 1 }
+            }
+        }
+        return Set(left.map { Artwork.key(old.book, $0) })
+    }
+
     func remove(_ key: String, library: Library) { remove([key], library: library) }
 
     func remove(_ doomed: Set<String>, library: Library) {

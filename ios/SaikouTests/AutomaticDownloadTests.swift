@@ -284,4 +284,155 @@ final class AutomaticDownloadTests {
         library.mark(item, chapter(item, "1"), read: true)
         #expect(names(downloads) == ["2"])
     }
+
+    // MARK: Chapters that come to another address
+
+    private func moved(_ chapter: Chapter) -> Chapter {
+        Chapter(url: chapter.url + "-new", name: chapter.name, chapterNumber: chapter.chapterNumber, scanlator: chapter.scanlator)
+    }
+
+    /// The source answers with `chapters` as the title's list.
+    @discardableResult
+    private func answer(_ item: Listing, _ chapters: [Chapter]) -> Listing {
+        var fetched = item
+        fetched.chapters = chapters
+        fetched.checked = .now
+        return library.accept(fetched).item
+    }
+
+    /// The title's list with the named chapters at other addresses.
+    private func relisted(_ item: Listing, moving names: Set<String>) -> [Chapter] {
+        item.chapters.map { names.contains($0.name) ? moved($0) : $0 }
+    }
+
+    private func place(_ item: Listing, _ chapter: Chapter) -> URL {
+        Artwork.downloads.appending(path: Artwork.key(item.book, chapter))
+    }
+
+    /// Puts a chapter on the phone as a folder with one page. Has to come before `queue()`.
+    private func store(_ item: Listing, _ chapter: Chapter, page: String = "page") throws {
+        let url = place(item, chapter)
+        created += [url, place(item, moved(chapter))]
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        try Data(page.utf8).write(to: url.appending(path: "1"))
+    }
+
+    private func page(_ item: Listing, _ chapter: Chapter) -> String? {
+        (try? Data(contentsOf: place(item, chapter).appending(path: "1"))).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    @Test func aDownloadedChapterThatMovedStaysDownloaded() throws {
+        let item = title()
+        let old = chapter(item, "1"), new = moved(old)
+        try store(item, old)
+        let downloads = queue()
+        #expect(downloads.counts[item.id] == 1)
+        answer(item, relisted(item, moving: ["1"]))
+        #expect(downloads.keys.contains(Artwork.key(item.book, new)))
+        #expect(!downloads.keys.contains(Artwork.key(item.book, old)))
+        #expect(page(item, new) == "page")
+        #expect(!FileManager.default.fileExists(atPath: place(item, old).path))
+        #expect(downloads.counts[item.id] == 1)
+    }
+
+    @Test func queuedChaptersThatMovedKeepTheirPlaceAndFailure() throws {
+        let item = title()
+        let jobs = [("2", nil), ("3", "Broken"), ("4", nil)].map {
+            Downloads.Job(book: item.book, chapter: chapter(item, $0.0), failure: $0.1)
+        }
+        let file = folder.appending(path: "queue.json")
+        try JSONEncoder().encode(jobs).write(to: file)
+        let downloads = Downloads(file: file)
+        library.downloads = downloads
+        answer(item, relisted(item, moving: ["2", "3"]))
+        let urls = ["/2-new", "/3-new", "/4"]
+        #expect(downloads.jobs.map(\.chapter.url) == urls)
+        #expect(downloads.jobs.map(\.failure) == [nil, "Broken", nil])
+        #expect(Downloads(file: file).jobs.map(\.chapter.url) == urls)
+    }
+
+    @Test(arguments: [true, false])
+    func whatIsDownloadedAtTheNewAddressIsNotOverwritten(_ oldIsDownloaded: Bool) throws {
+        let item = title()
+        let old = chapter(item, "1"), new = moved(old)
+        if oldIsDownloaded { try store(item, old, page: "old") }
+        try store(item, new, page: "new")
+        let downloads = queue()
+        if !oldIsDownloaded { downloads.start(item, old, library: library) }
+        answer(item, relisted(item, moving: ["1"]))
+        #expect(page(item, new) == "new")
+        #expect(downloads.keys.contains(Artwork.key(item.book, new)))
+        if oldIsDownloaded {
+            #expect(page(item, old) == "old")
+            #expect(downloads.keys.contains(Artwork.key(item.book, old)))
+        } else {
+            #expect(downloads.jobs.map(\.chapter.url) == [old.url])
+        }
+    }
+
+    /// A title with a chapter number in two versions, "Alpha" listed first.
+    private func versions(_ groups: [String]) -> Listing {
+        var item = title()
+        item.chapters = groups.map { Chapter(url: "/" + $0, name: $0, chapterNumber: 1, scanlator: $0) }
+        library.save(item)
+        return item
+    }
+
+    @Test func ofSeveralCopiesTheOneOfTheSameGroupGivesItsDownload() throws {
+        let item = versions(["Alpha", "Beta"])
+        let alpha = item.chapters[0], beta = item.chapters[1]
+        try store(item, alpha, page: "alpha")
+        try store(item, beta, page: "beta")
+        let downloads = queue()
+        answer(item, [moved(beta)])
+        #expect(page(item, moved(beta)) == "beta")
+        #expect(page(item, alpha) == "alpha")
+        #expect(downloads.keys.contains(Artwork.key(item.book, alpha)))
+        #expect(!downloads.keys.contains(Artwork.key(item.book, beta)))
+    }
+
+    @Test func aNewGroupListedFirstDoesNotTakeTheDownloadOfAnotherGroupsNewAddress() throws {
+        let item = versions(["Alpha"])
+        let alpha = item.chapters[0]
+        let added = Chapter(url: "/Beta", name: "Beta", chapterNumber: 1, scanlator: "Beta")
+        try store(item, alpha)
+        created.append(place(item, added))
+        let downloads = queue()
+        answer(item, [added, moved(alpha)])
+        #expect(downloads.keys.contains(Artwork.key(item.book, moved(alpha))))
+        #expect(!downloads.keys.contains(Artwork.key(item.book, added)))
+    }
+
+    @Test func aChapterStagedForDeletionIsStillDeletedAfterItMoved() async throws {
+        rules.deleteRead = 0
+        let item = title()
+        let old = chapter(item, "1"), new = moved(old)
+        library.mark(item, old, read: true)
+        try store(item, old)
+        let downloads = queue()
+        library.finished(item, [old])
+        answer(item, relisted(item, moving: ["1"]))
+        #expect(downloads.keys.contains(Artwork.key(item.book, new)))
+        library.deleteFinished()
+        for _ in 0..<500 where downloads.keys.contains(Artwork.key(item.book, new)) { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!downloads.keys.contains(Artwork.key(item.book, new)))
+        #expect(!FileManager.default.fileExists(atPath: place(item, new).path))
+    }
+
+    @Test func aTitleThatCannotBeSavedKeepsItsDownloadsAtTheOldAddresses() throws {
+        let item = title()
+        let old = chapter(item, "1")
+        try store(item, old)
+        let downloads = queue()
+        downloads.start(item, chapter(item, "2"), library: library)
+        // A directory in the file's place makes every write of it fail.
+        let saved = folder.appending(path: "library/" + item.id + ".json")
+        try FileManager.default.removeItem(at: saved)
+        try FileManager.default.createDirectory(at: saved, withIntermediateDirectories: false)
+        answer(item, relisted(item, moving: ["1", "2"]))
+        #expect(downloads.keys.contains(Artwork.key(item.book, old)))
+        #expect(!downloads.keys.contains(Artwork.key(item.book, moved(old))))
+        #expect(page(item, old) == "page")
+        #expect(downloads.jobs.map(\.chapter.url) == ["/2"])
+    }
 }

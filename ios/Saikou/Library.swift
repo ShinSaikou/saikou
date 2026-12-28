@@ -103,12 +103,7 @@ struct Listing: Codable, Identifiable {
         manga.artist = manga.artist ?? current.artist
         manga.description = manga.description ?? current.description
         manga.memo = current.memo.merging(manga.memo) { _, new in new }
-        // Details that were edited stay as they were edited.
-        if case .string(let title) = android?.fields["titleOverride"] { manga.title = title }
-        if case .string(let text) = android?.fields["descriptionOverride"] { manga.description = text }
-        if case .string(let name) = android?.fields["authorOverride"] { manga.author = name }
-        if case .string(let name) = android?.fields["artistOverride"] { manga.artist = name }
-        if case .int(let status) = android?.fields["statusOverride"] { manga.status = Int(status) }
+        manga.apply(android)
         next.book.origin = .online(liveSource ?? source, manga)
         var seen = Set<String>()
         next.chapters = result.chapters.filter { seen.insert($0.url).inserted }
@@ -215,6 +210,40 @@ final class Library {
         progress = image.progress
         categories = image.categories
         revision += 1
+    }
+
+    /// Changes these titles, without writing the rest of the library again. All of it is written before the
+    /// first file gives way, so a full disk changes nothing.
+    func change(_ ids: Set<String>, _ update: (inout LibraryImage) throws -> Void) throws {
+        var image = LibraryImage(listings: listings.filter { ids.contains($0.key) }, progress: progress.filter { ids.contains($0.key) },
+                                 categories: categories, revision: revision)
+        try update(&image)
+        let stage = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: folder, create: true)
+        defer { try? FileManager.default.removeItem(at: stage) }
+        func write(_ value: some Encodable, _ key: String) throws {
+            try JSONEncoder().encode(value).write(to: stage.appending(path: key + ".json"))
+        }
+        func place(_ key: String) throws {
+            let name = key + ".json"
+            guard rename(stage.appending(path: name).path, folder.appending(path: name).path) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            revision += 1
+        }
+        // The titles that join come first, so that none is lost if this ends in between.
+        let changed = image.listings.values.sorted { $0.added != nil && $1.added == nil }
+        for item in changed {
+            if let values = image.progress[item.id] { try write(values, "read-" + item.id) }
+            try write(item, item.id)
+        }
+        for item in changed {
+            if let values = image.progress[item.id] {
+                try place("read-" + item.id)
+                progress[item.id] = values
+            }
+            try place(item.id)
+            listings[item.id] = item
+        }
     }
 
     var favorites: [Listing] {
@@ -356,6 +385,13 @@ final class Library {
         } catch { return false }
     }
 
+    /// Gives a title the cover that was chosen for another one. False when that fails.
+    func copyCover(from old: Book, to new: Book) async -> Bool {
+        guard await Artwork.shared.hasChosenCover(old) else { return true }
+        guard let data = await Artwork.shared.chosenCover(old) else { return false }
+        return await chooseCover(data, for: new)
+    }
+
     /// The library's titles whose name contains this one's, as Android looks for them.
     func duplicates(of listing: Listing) -> [Listing] {
         let title = listing.book.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -402,7 +438,7 @@ final class Library {
         item.updates = item.updates.filter { listed.contains($0.key) }
 
         let before = progress[item.id] ?? [:]
-        var positions = before, moved = false
+        var positions = before, moved = false, moves: [(old: Chapter, new: Chapter)] = []
         let numbered = current.chapters.filter { $0.chapterNumber >= 0 }
         let read = Set(updateRules().copiesWhenFound ? numbered.filter { before[$0.url]?.finished == true }.map(\.chapterNumber) : [])
         // A chapter that moved to another address goes on where it was left.
@@ -410,8 +446,9 @@ final class Library {
         var news: [Chapter] = []
         for chapter in item.chapters where old[chapter.url] == nil {
             if let copies = gone[chapter.chapterNumber] {
-                let url = (copies.first { $0.scanlator == chapter.scanlator } ?? copies[0]).url
+                let from = copies.first { $0.scanlator == chapter.scanlator } ?? copies[0], url = from.url
                 moved = true
+                moves.append((from, chapter))
                 positions[chapter.url] = before[url]
                 for copy in copies { positions[copy.url] = nil }
                 item.updates[chapter.url] = current.updates[url]
@@ -430,6 +467,9 @@ final class Library {
         if moved { save(both, for: item.id) }
         guard save(item) else { return (current, []) }
         if both.count > positions.count { save(positions, for: item.id) }
+        // A download goes to the chapter of its own group before any other of that number.
+        let same = moves.filter { $0.old.scanlator == $0.new.scanlator }, others = moves.filter { $0.old.scanlator != $0.new.scanlator }
+        if !moves.isEmpty { moveDownloads(item, same + others) }
         return (item, news)
     }
 

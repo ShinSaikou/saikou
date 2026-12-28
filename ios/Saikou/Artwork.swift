@@ -118,6 +118,7 @@ actor Artwork {
     private func chosen(_ book: Book) -> URL { Self.chosen.appending(path: fileKey(book.id)) }
 
     func hasChosenCover(_ book: Book) -> Bool { files.fileExists(atPath: chosen(book).path) }
+    func chosenCover(_ book: Book) -> Data? { try? Data(contentsOf: chosen(book)) }
 
     /// Shows the picture in `data` as the title's cover from now on; nil goes back to the source's.
     func chooseCover(_ data: Data?, for book: Book) throws {
@@ -245,6 +246,12 @@ actor Artwork {
     func clearCaches() throws {
         for folder in [covers, read] where files.fileExists(atPath: folder.path) { try files.removeItem(at: folder) }
         images.removeAllObjects()
+    }
+
+    /// Makes a downloaded chapter another one's.
+    func transferDownload(_ key: String, to new: String, move: Bool) throws {
+        let (from, to) = (Self.downloads.appending(path: key), Self.downloads.appending(path: new))
+        if move { try files.moveItem(at: from, to: to) } else { try files.copyItem(at: from, to: to) }
     }
 
     func removeDownload(_ key: String) throws {

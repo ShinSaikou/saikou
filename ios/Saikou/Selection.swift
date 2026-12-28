@@ -32,15 +32,24 @@ struct Selection<ID: Hashable>: Equatable {
     mutating func keep(_ all: some Sequence<ID>) { ids.formIntersection(all) }
 }
 
+extension Set {
+    /// Its members in the order they have on screen.
+    func sorted(by order: [Element]) -> [Element] {
+        var left = self
+        return order.filter { left.remove($0) != nil }
+    }
+}
+
 extension View {
-    /// Acts on a tap, and on being held. A button would take the tap away from the hold.
-    @ViewBuilder func press(_ label: String, tap: @escaping () -> Void, hold: (() -> Void)?) -> some View {
+    /// Acts on a tap, and on being held. A button would take the tap away from the hold. `held` says
+    /// what holding does, for VoiceOver.
+    @ViewBuilder func press(_ label: String, held: String = "Select", tap: @escaping () -> Void, hold: (() -> Void)?) -> some View {
         let base = contentShape(Rectangle()).onTapGesture(perform: tap)
         if let hold {
             let act = { UIImpactFeedbackGenerator(style: .medium).impactOccurred(); hold() }
             base.onLongPressGesture(minimumDuration: 0.35, perform: act)
                 .accessibilityElement(children: .ignore).accessibilityLabel(label).accessibilityAddTraits(.isButton)
-                .accessibilityAction(.default, tap).accessibilityAction(named: "Select", hold)
+                .accessibilityAction(.default, tap).accessibilityAction(named: Text(held), hold)
         } else {
             base.accessibilityElement(children: .ignore).accessibilityLabel(label).accessibilityAddTraits(.isButton)
                 .accessibilityAction(.default, tap)

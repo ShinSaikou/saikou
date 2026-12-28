@@ -6,6 +6,7 @@ struct BrowseScreen: View {
     @Environment(RuntimeModel.self) private var runtime
     @Environment(Catalog.self) private var catalog
     @Environment(\.palette) private var colors
+    @Environment(\.openURL) private var openURL
     @State private var query = ""
     @State private var extensionQuery = ""
     @State private var searching = false
@@ -30,6 +31,11 @@ struct BrowseScreen: View {
                 if index != 2 {
                     NavigationLink { LanguageFilter(sources: index == 0) } label: { Label("Filter", image: .filterList) }
                         .accessibilityLabel(index == 0 ? "Filter sources" : "Filter languages")
+                }
+                if index == 2 {
+                    Button("Source migration guide", image: .helpOutline) {
+                        if let guide = URL(string: "https://shinsaikou.com/docs/migration") { openURL(guide) }
+                    }
                 }
                 if index == 1 {
                     BarMenu("Extensions menu") { Button("Repositories (\(catalog.repos.count))") { repositories = true } }
@@ -94,7 +100,7 @@ struct BrowseScreen: View {
                     Text(source.name).font(.subheadline.weight(.medium)).lineLimit(1)
                     Text(source.id == Source.local.id ? "On this device" : languageName(source.lang)).font(.caption).foregroundStyle(colors.muted)
                 }.frame(maxWidth: .infinity, alignment: .leading)
-            }.press(source.name, tap: { opened = Listed(source: source) }, hold: { holding = source })
+            }.press(source.name, held: "Options", tap: { opened = Listed(source: source) }, hold: { holding = source })
             if source.supportsLatest {
                 Button("Latest") { opened = Listed(source: source, latest: true) }.font(.subheadline.weight(.medium))
                     .foregroundStyle(colors.accent).padding(.horizontal, 8).frame(minHeight: 44)

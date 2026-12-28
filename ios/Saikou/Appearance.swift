@@ -172,15 +172,18 @@ struct ScreenBar<Actions: View>: View {
     var query: Binding<String>?
     var searching: Binding<Bool>?
     var prompt: String?
+    /// Takes the place of going back.
+    var leave: (() -> Void)?
     let actions: Actions
     @Environment(\.palette) private var colors
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Bool
 
     init(_ title: String, back: Bool = false, query: Binding<String>? = nil, searching: Binding<Bool>? = nil,
-         prompt: String? = nil, @ViewBuilder actions: () -> Actions) {
+         prompt: String? = nil, leave: (() -> Void)? = nil, @ViewBuilder actions: () -> Actions) {
         self.title = title
         self.back = back
+        self.leave = leave
         self.query = query
         self.searching = searching
         self.prompt = prompt
@@ -202,7 +205,7 @@ struct ScreenBar<Actions: View>: View {
                     Button("Clear", image: .close) { query.wrappedValue = "" }
                 }
             } else {
-                if back { Button("Back", image: .arrowBack) { dismiss() } }
+                if back { Button("Back", image: .arrowBack) { if let leave { leave() } else { dismiss() } } }
                 Text(title).font(.title2).lineLimit(1).truncationMode(.tail)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.leading, back ? 6 : 12).foregroundStyle(colors.ink)

@@ -43,6 +43,8 @@ struct BookGrid: View {
     var resume: ((Listing) -> Void)?
     /// Holding a cover picks it when this is given, and taps pick more after that.
     var selection: Binding<Selection<String>>?
+    /// Takes the title that is tapped, and holding it opens it.
+    var pick: ((Book) -> Void)?
     /// Called when the end of the list comes into view.
     var more: (() -> Void)?
     @State private var opened: Book?
@@ -63,10 +65,11 @@ struct BookGrid: View {
                 let item = library.listing(book)
                 let picked = selection?.wrappedValue.contains(book.id) == true
                 ZStack(alignment: options.layout == .list ? .trailing : .bottomTrailing) {
-                    cell(item, picked: picked).press(book.title, tap: {
+                    cell(item, picked: picked).press(book.title, held: pick == nil ? "Select" : "Open entry", tap: {
                         if selection?.wrappedValue.active == true { selection?.wrappedValue.toggle(book.id) }
+                        else if let pick { pick(book) }
                         else { opened = book }
-                    }, hold: selection.map { selection in { selection.wrappedValue.hold(book.id, in: books.map(\.id)) } })
+                    }, hold: pick != nil ? { opened = book } : selection.map { selection in { selection.wrappedValue.hold(book.id, in: books.map(\.id)) } })
                     .accessibilityValue(value(item))
                     .accessibilityAddTraits(picked ? .isSelected : [])
                     if canResume(item) {
@@ -192,7 +195,7 @@ struct LibraryScreen: View {
     @State private var selection = Selection<String>()
     @State private var assigning = false
     @State private var removing = false
-    @State private var migrating: Listing?
+    @State private var migrating: [String] = []
     @State private var opened: Book?
     @State private var searchSources = false
 
@@ -247,9 +250,7 @@ struct LibraryScreen: View {
         } message: { Text("Remove ^[\(selection.ids.count) entry](inflect: true) from the library?") }
         .navigationDestination(item: $opened) { EntryScreen(book: $0) }
         .navigationDestination(isPresented: $searchSources) { GlobalSearch(query: query) }
-        .navigationDestination(isPresented: Binding(get: { migrating != nil }, set: { if !$0 { migrating = nil } })) {
-            if let migrating { GlobalSearch(original: migrating) }
-        }
+        .navigationDestination(isPresented: Binding { !migrating.isEmpty } set: { if !$0 { migrating = [] } }) { MigrationScreen(ids: migrating) }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.pdf, .zip, UTType(filenameExtension: "cbz") ?? .archive]) { result in
             do {
                 let url = try result.get()
@@ -311,8 +312,10 @@ struct LibraryScreen: View {
                         selection.clear()
                         Task { await refresh(ids) }
                     }.disabled(runtime.host == nil || library.refreshing)
-                    if items.count == 1 {
-                        Button("Migrate") { migrating = items[0]; selection.clear() }
+                    Button("Migrate") {
+                        // Titles picked in other categories come after the ones on screen.
+                        migrating = selection.ids.sorted(by: all + library.favorites.map(\.id))
+                        selection.clear()
                     }
                     Button("Remove from library") { removing = true }
                 }

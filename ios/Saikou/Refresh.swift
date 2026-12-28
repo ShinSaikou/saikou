@@ -216,6 +216,7 @@ struct UpdateErrors: View {
     @Environment(RuntimeModel.self) private var runtime
     @Environment(\.palette) private var colors
     @Environment(\.dismiss) private var dismiss
+    @State private var migrating: [String] = []
 
     var body: some View {
         let groups = library.updateErrors
@@ -226,7 +227,11 @@ struct UpdateErrors: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(groups, id: \.source) { group in
-                            SectionCaption(group.source).padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 4)
+                            HStack {
+                                SectionCaption(group.source).frame(maxWidth: .infinity, alignment: .leading)
+                                Button("Migrate") { migrating = group.items.map(\.listing.id) }.font(.subheadline.weight(.medium))
+                                    .foregroundStyle(colors.accent).frame(minHeight: 44).accessibilityLabel("Migrate the entries of \(group.source)")
+                            }.padding(.horizontal, 16).padding(.top, 6)
                             ForEach(group.items, id: \.listing.id) { row in
                                 NavigationLink { EntryScreen(book: row.listing.book) } label: {
                                     HStack(spacing: 16) {
@@ -256,6 +261,7 @@ struct UpdateErrors: View {
                     }.disabled(groups.isEmpty || runtime.host == nil || library.refreshing)
                 }.font(.subheadline.weight(.medium)).foregroundStyle(colors.accent).padding(.horizontal, 24).frame(minHeight: 60)
             }.buttonStyle(.plain).screenSurface()
+            .navigationDestination(isPresented: Binding { !migrating.isEmpty } set: { if !$0 { migrating = [] } }) { MigrationScreen(ids: migrating) }
         }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
     }
 }

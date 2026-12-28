@@ -72,6 +72,12 @@ struct SelectionTests {
         #expect(selection == Selection())
     }
 
+    @Test func pickedTitlesComeOnceEachWithThoseOfOtherCategoriesLast() {
+        // A title in two categories is listed twice on screen, and the whole library follows it.
+        let shown = ["b", "a", "b"], everything = ["d", "c", "b", "a"]
+        #expect(Set(["a", "b", "c", "d"]).sorted(by: shown + everything) == ["b", "a", "d", "c"])
+    }
+
     @Test(arguments: [(15, 0, "Today"), (14, 23, "Yesterday"), (13, 12, "2 days ago"), (9, 12, "6 days ago"),
                       (16, 0, "Tomorrow"), (17, 12, "In 2 days"), (22, 12, "In 7 days")])
     func nearDaysAreToldByTheirDistance(day: Int, hour: Int, text: String) {

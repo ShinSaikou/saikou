@@ -53,7 +53,7 @@ struct DownloadControl: View {
         Group {
             switch state {
             case .none, .failed:
-                symbol(state).press(state.title, tap: { downloads.start(item, chapter, library: library) }, hold: {
+                symbol(state).press(state.title, held: "Start downloading now", tap: { downloads.start(item, chapter, library: library) }, hold: {
                     downloads.start(item, chapter, library: library)
                     downloads.startNow(key)
                 })

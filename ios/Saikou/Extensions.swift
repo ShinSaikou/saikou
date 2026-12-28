@@ -305,7 +305,7 @@ struct ExtensionList: View {
                     else { detail(row, state).font(.caption).foregroundStyle(colors.muted).lineLimit(2) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            .press(row.name, tap: { if !busy { open(row) } }, hold: hold(row, busy: busy))
+            .press(row.name, held: "Uninstall", tap: { if !busy { open(row) } }, hold: hold(row, busy: busy))
             actions(row, state)
         }
         .labelStyle(.iconOnly).buttonStyle(.plain).padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)

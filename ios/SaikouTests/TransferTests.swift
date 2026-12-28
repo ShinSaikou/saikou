@@ -79,26 +79,6 @@ struct TransferTests {
         #expect(image.listings.values.first?.added != nil)
     }
 
-    @Test func migrationMatchesOnlyUniqueNumbers() throws {
-        var image = try sample()
-        let id = try #require(image.listings.keys.first)
-        let target = Book(source: .restored(id: 55, name: "Test"), manga: Manga(url: "/new", title: "Test"))
-        let chapter = Chapter(url: "/new/7", name: "Test", chapterNumber: 7.5)
-        var destination = Listing(book: target, chapters: [chapter])
-        try image.migrate(from: id, to: destination, keepOriginal: true, clock: 1800000000000)
-        #expect(image.progress[target.id]?[chapter.url]?.page == 12)
-        #expect(image.listings[id]?.added != nil)
-        #expect(image.listings[target.id]?.tracks?.first?.remoteId == 4000000000)
-        #expect(image.listings[target.id]?.android?.categoryKeys == ["9ab0", "c3f1"])
-        image = try sample()
-        destination.chapters.append(Chapter(url: "/new/7alt", name: "Alternate", chapterNumber: 7.5))
-        try image.migrate(from: id, to: destination, keepOriginal: false, clock: 1800000000000)
-        #expect(image.progress[target.id] == nil)
-        #expect(image.listings[id]?.added == nil)
-        #expect(image.listings[target.id]?.added != nil)
-        #expect(image.progress[id]?.isEmpty == false)
-    }
-
     @Test func upcomingUsesDistinctReleaseDays() {
         let calendar = Calendar(identifier: .gregorian)
         let today = calendar.startOfDay(for: Date.now)

@@ -32,7 +32,6 @@ struct EntryScreen: View {
     @State private var expected: Date?
     @State private var showingExpected = false
     @State private var leftDownloads = false
-    @State private var duplicate: Listing?
     @State private var existing: Book?
     @State private var website: Website?
     @State private var editing = false
@@ -47,9 +46,15 @@ struct EntryScreen: View {
 
     init(book: Book) { self.book = book }
 
-    private enum Question: String, Identifiable {
-        case duplicates, categories
-        var id: String { rawValue }
+    private enum Question: Identifiable {
+        case duplicates, categories, migration(Listing)
+        var id: String {
+            switch self {
+            case .duplicates: "duplicates"
+            case .categories: "categories"
+            case .migration(let item): item.id
+            }
+        }
     }
 
     private struct Website: Identifiable {
@@ -137,18 +142,16 @@ struct EntryScreen: View {
             switch question {
             case .duplicates:
                 DuplicateTitles(titles: library.duplicates(of: item), add: add,
-                                migrate: { self.question = nil; duplicate = $0 },
+                                migrate: { self.question = .migration($0) },
                                 open: { self.question = nil; existing = $0.book })
             case .categories: AssignCategories(ids: [item.id], adding: item.added == nil ? [item] : [])
+            case .migration(let old): MigrationSheet(old: old, target: item.book) { existing = old.book }
             }
         }
         .sheet(item: $website) { page in SourceBrowser(url: page.id) { Task { await refresh() } } }
         .navigationDestination(item: $existing) { EntryScreen(book: $0) }
-        .navigationDestination(isPresented: Binding(get: { duplicate != nil }, set: { if !$0 { duplicate = nil } })) {
-            if let duplicate { MigrationReview(original: duplicate, target: item.book) }
-        }
         .sheet(isPresented: $editing) { EntryEdits(item: item) }
-        .navigationDestination(isPresented: $migrating) { GlobalSearch(original: item) }
+        .navigationDestination(isPresented: $migrating) { MigrationScreen(ids: [item.id]) }
         .navigationDestination(item: $search) { GlobalSearch(query: $0) }
         .navigationDestination(item: $genre) { GenreShelf(genre: $0) }
         .alert("Delete downloads", isPresented: $deleting) {
@@ -289,7 +292,7 @@ struct EntryScreen: View {
             actions
             if case .online(_, let manga) = item.book.origin {
                 SummaryText(text: manga.description?.isEmpty == false ? manga.description! : "No description")
-                if case .string(let notes) = item.android?.fields["notes"], !notes.isEmpty {
+                if case let notes = item.notes, !notes.isEmpty {
                     Button { editing = true } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Notes").font(.subheadline.weight(.medium)).foregroundStyle(colors.accent)
@@ -304,7 +307,7 @@ struct EntryScreen: View {
                             Text(tags[i]).font(.subheadline.weight(.medium)).padding(.horizontal, 16)
                                 .frame(minHeight: 32)
                                 .overlay { RoundedRectangle(cornerRadius: 8).stroke(colors.outline, lineWidth: 1) }
-                                .press(tags[i], tap: { showGenre(tags[i]) }, hold: { copy(tags[i]) })
+                                .press(tags[i], held: "Copy", tap: { showGenre(tags[i]) }, hold: { copy(tags[i]) })
                         }
                     }
                 }
@@ -316,7 +319,7 @@ struct EntryScreen: View {
 
     /// A line of the header: a tap looks for it in every source, and holding it copies it.
     private func line(_ value: String, _ shown: String? = nil) -> some View {
-        Text(shown ?? value).press(shown ?? value, tap: { search = value }, hold: { copy(value) })
+        Text(shown ?? value).press(shown ?? value, held: "Copy", tap: { search = value }, hold: { copy(value) })
     }
 
     private func copy(_ text: String) {
@@ -381,12 +384,7 @@ struct EntryScreen: View {
     @ViewBuilder private var continueButton: some View {
         // With everything read there is nothing to go on with; a tap on a chapter reads it again.
         if library.unread(eligible) > 0, let chapter = library.resume(eligible) {
-            Button { open(chapter) } label: {
-                Text("Continue reading").font(.subheadline.weight(.medium)).padding(.horizontal, 26).frame(minHeight: 56)
-                    .foregroundStyle(colors.onContainer)
-                    .background(colors.container, in: .rect(cornerRadius: 16))
-                    .shadow(color: .black.opacity(0.18), radius: 5, y: 4)
-            }.buttonStyle(.plain).padding(16).accessibilityIdentifier("reader.resume")
+            FloatingButton(title: "Continue reading") { open(chapter) }.accessibilityIdentifier("reader.resume")
         }
     }
 

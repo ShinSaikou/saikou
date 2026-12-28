@@ -101,6 +101,7 @@ final class SourceFeed {
 
 struct SourceScreen: View {
     let source: Source
+    private let replacing: Replacing?
     @State private var feed: SourceFeed
     @Environment(RuntimeModel.self) private var runtime
     @Environment(Catalog.self) private var catalog
@@ -114,9 +115,12 @@ struct SourceScreen: View {
     @State private var adding: [Listing] = []
     @State private var choosing = false
     @State private var notice: String?
+    @State private var opened: Book?
+    @State private var target: Book?
 
-    init(source: Source, latest: Bool = false, query: String = "") {
+    init(source: Source, latest: Bool = false, query: String = "", replacing: Replacing? = nil) {
         self.source = source
+        self.replacing = replacing
         _feed = State(initialValue: SourceFeed(source: source, latest: latest, query: query))
     }
 
@@ -137,7 +141,9 @@ struct SourceScreen: View {
                 chips
                 if books.isEmpty { state }
                 else {
-                    BookGrid(books: books, options: options, selection: $feed.selection) {
+                    BookGrid(books: books, options: options, selection: replacing == nil ? $feed.selection : nil, pick: replacing.map { replacing in
+                        { if let pick = replacing.pick { pick($0) } else { target = $0 } }
+                    }) {
                         if feed.hasMore && feed.failure == nil { feed.load(runtime.host) }
                     }
                     if feed.loading { ProgressView().padding(24) }
@@ -146,6 +152,8 @@ struct SourceScreen: View {
             }.scrollDismissesKeyboard(.immediately)
         }
         .screenSurface().notice($notice)
+        .navigationDestination(item: $opened) { EntryScreen(book: $0) }
+        .migration(of: replacing, to: $target) { opened = $0 }
         .task(id: runtime.host != nil) {
             guard let host = runtime.host else { return }
             if !feed.started && !library.incognito { catalog.preferences.lastUsed = source.id }

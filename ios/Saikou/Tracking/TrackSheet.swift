@@ -121,10 +121,10 @@ struct TrackSheet: View {
     @ViewBuilder private func card(_ track: Track, _ service: Service) -> some View {
         let page = URL(string: track.remoteUrl)
         HStack(spacing: 0) {
-            logo(service).press(service.name, tap: { page.map { UIApplication.shared.open($0) } }, hold: { copy(track.remoteUrl) })
+            logo(service).press(service.name, held: "Copy link", tap: { page.map { UIApplication.shared.open($0) } }, hold: { copy(track.remoteUrl) })
             Text(track.title).font(.callout.weight(.medium)).lineLimit(1).padding(.leading, 16)
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                .press(track.title, tap: { open(.search, service) }, hold: { copy(track.title) })
+                .press(track.title, held: "Copy title", tap: { open(.search, service) }, hold: { copy(track.title) })
             if track.private {
                 Image(.visibilityOff).icon(18).foregroundStyle(colors.accent).padding(.horizontal, 8).accessibilityLabel("Tracked privately")
             }
