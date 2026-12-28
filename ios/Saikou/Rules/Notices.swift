@@ -27,7 +27,7 @@ import UserNotifications
 /// The app's notifications. They tell of what happened while it was not on screen.
 @MainActor final class Notices: NSObject, UNUserNotificationCenterDelegate {
     static let shared = Notices()
-    static let hiddenKey = "notifications.hidden"
+    nonisolated static let hiddenKey = "notifications.hidden"
     static var hidden: Bool { UserDefaults.standard.bool(forKey: hiddenKey) }
 
     /// Each title has its own notification, up to this many.

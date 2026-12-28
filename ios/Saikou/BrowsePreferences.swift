@@ -1,7 +1,9 @@
 import SaikouRuntime
 import SwiftUI
 
-struct SourcePreferences: Codable {
+struct SourcePreferences: Codable, SettingGroup {
+    static let key = "sources.preferences"
+
     /// The languages to show. Nil until the sources have been read once, and everything shows until then.
     var languages: Set<String>?
     var hiddenLanguages: Set<String> = []
@@ -25,13 +27,13 @@ struct SourcePreferences: Codable {
         hiddenLanguages = []
     }
 
-    static func load() -> Self {
-        guard let data = UserDefaults.standard.data(forKey: "sources.preferences"),
+    static func load(from defaults: UserDefaults = .standard) -> Self {
+        guard let data = defaults.data(forKey: key),
               let saved = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
         return saved
     }
-    func save() {
-        if let value = try? JSONEncoder().encode(self) { UserDefaults.standard.set(value, forKey: "sources.preferences") }
+    func save(to defaults: UserDefaults = .standard) {
+        if let value = try? JSONEncoder().encode(self) { defaults.set(value, forKey: Self.key) }
     }
 }
 

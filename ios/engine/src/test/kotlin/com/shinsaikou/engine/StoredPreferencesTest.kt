@@ -156,6 +156,49 @@ class StoredPreferencesTest {
     }
 
     @Test
+    fun whatToJsonWritesRestoresIntoAnotherFileWithItsTypes() {
+        val from = open()
+        from.edit()
+            .putBoolean("yes", true)
+            .putInt("int", Int.MIN_VALUE)
+            .putLong("long", Long.MAX_VALUE)
+            .putFloat("float", 0.1f)
+            .putString("looksNumber", "12")
+            .putStringSet("set", setOf("b", "a"))
+            .putStringSet("none", emptySet())
+            .commit()
+        val into = open("source_2")
+        into.restore(from.toJson())
+        assertEquals(from.all, into.all)
+        drainWrites()
+        assertEquals(from.all, open("source_2").all)
+    }
+
+    @Test
+    fun restoreLaysItsValuesOverTheOnesHereAndKeepsTheRest() {
+        val from = open()
+        from.edit().putInt("both", 2).putString("new", "n").commit()
+        val into = open("source_2")
+        into.edit().putString("both", "old").putBoolean("mine", true).commit()
+        into.restore(from.toJson())
+        assertEquals(mapOf("both" to 2, "new" to "n", "mine" to true), into.all)
+    }
+
+    @Test
+    fun restoreTellsListenersOfTheKeysItWrote() {
+        val from = open()
+        from.edit().putInt("a", 1).putInt("b", 2).commit()
+        val into = open("source_2")
+        into.edit().putInt("mine", 3).commit()
+        val heard = CopyOnWriteArrayList<String?>()
+        val listener = OnSharedPreferenceChangeListener { _, key -> heard += key }
+        into.registerOnSharedPreferenceChangeListener(listener)
+        into.restore(from.toJson())
+        drainMain()
+        assertEquals(listOf<String?>("a", "b"), heard.sortedBy { it })
+    }
+
+    @Test
     fun aDamagedFileOrEntryIsPassedOver() {
         File(folder, "source_1.json").writeText("{\"a\":")
         assertEquals(emptyMap<String, Any>(), open().all)

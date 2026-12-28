@@ -56,10 +56,20 @@ internal class StoredPreferences(private val file: StoredFile) : SharedPreferenc
         else -> JsonPrimitive(toString())
     }
 
-    private fun save() = file.write {
+    fun toJson(): JsonObject {
         val copy = synchronized(values) { LinkedHashMap(values) }
-        EngineJson.encodeToString(buildJsonObject { copy.forEach { (key, value) -> put(key, value.toJson()) } })
+        return buildJsonObject { copy.forEach { (key, value) -> put(key, value.toJson()) } }
     }
+
+    /** Takes over what [saved] holds, as [toJson] wrote it. */
+    fun restore(saved: JsonObject) {
+        val added = saved.mapNotNull { (key, value) -> value.toValue()?.let { key to it } }.toMap()
+        synchronized(values) { values.putAll(added) }
+        save()
+        announce(added.keys)
+    }
+
+    private fun save() = file.write { EngineJson.encodeToString(toJson()) }
 
     private operator fun get(key: String?): Any? = synchronized(values) { values[key] }
 

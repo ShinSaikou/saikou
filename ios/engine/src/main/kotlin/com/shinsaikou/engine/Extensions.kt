@@ -242,10 +242,11 @@ internal class Extensions(
         running[packageName]?.cancelAndJoin()
     }
 
+    /** From the repository that was asked for, and no other. */
     private suspend fun offer(params: InstallParams): Extension.Available? {
         val all = offers()
-        val chosen = params.repoIndexUrl?.let { url -> manager.availableFrom(setOf(url)).firstOrNull { it.packageName == params.pkgName } }
-        return chosen ?: all.firstOrNull { it.packageName == params.pkgName }
+        val from = params.repoIndexUrl?.let { manager.availableFrom(setOf(it)) } ?: all
+        return from.firstOrNull { it.packageName == params.pkgName }
     }
 
     /** Installs [offer] and loads it. A catalog's jar needs no conversion, so it goes first. */

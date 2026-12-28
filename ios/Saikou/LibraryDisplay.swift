@@ -17,7 +17,9 @@ enum ShelfFilter: String, CaseIterable, Codable, CodingKeyRepresentable {
     case completed = "Completed", tracked = "Tracked"
 }
 
-struct LibraryDisplay: Codable, Equatable {
+struct LibraryDisplay: Codable, Equatable, SettingGroup {
+    static let key = "library.display"
+
     var layout = ShelfLayout.compact
     var columns = 0
     var sort = ShelfSort.title
@@ -79,9 +81,8 @@ struct LibraryDisplay: Codable, Equatable {
         sort = key
     }
 
-    static func load() -> Self {
-        let defaults = UserDefaults.standard
-        if let data = defaults.data(forKey: "library.display"),
+    static func load(from defaults: UserDefaults = .standard) -> Self {
+        if let data = defaults.data(forKey: key),
            let value = try? JSONDecoder().decode(Self.self, from: data) { return value }
         if defaults.object(forKey: "libraryByName") != nil && !defaults.bool(forKey: "libraryByName") {
             return Self(sort: .added, descending: true)
@@ -89,8 +90,8 @@ struct LibraryDisplay: Codable, Equatable {
         return Self()
     }
 
-    func save() {
-        if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: "library.display") }
+    func save(to defaults: UserDefaults = .standard) {
+        if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.key) }
     }
 
     @MainActor private func includes(_ item: Listing, _ filter: ShelfFilter, library: Library, downloads: Downloads) -> Bool {

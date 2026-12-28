@@ -112,7 +112,7 @@ struct Login: Sendable {
 
 actor Accounts {
     static let shared = Accounts()
-    private struct Grant: Codable, Sendable {
+    struct Grant: Codable, Equatable, Sendable {
         let access: String
         var refresh: String?
         var expires: Date?
@@ -133,7 +133,7 @@ actor Accounts {
 
     private func store(_ grant: Grant?, for service: Service) async throws {
         try Vault.save(service.key, grant.map { try JSONEncoder().encode($0) })
-        for detail in [".expired", ".name", ".scale"] where grant == nil || detail == ".expired" {
+        for detail in [".expired", ".name", ".id", ".scale"] where grant == nil || detail == ".expired" {
             UserDefaults.standard.removeObject(forKey: service.key + detail)
         }
         await TrackerAccounts.shared.reload()
@@ -163,6 +163,7 @@ actor Accounts {
         guard service != .drive, service.connected, !service.expired,
               let profile = try? await TrackerAPI(service: service).profile() else { return }
         UserDefaults.standard.set(profile.name, forKey: service.key + ".name")
+        UserDefaults.standard.set(profile.id, forKey: service.key + ".id")
         UserDefaults.standard.set(profile.scale, forKey: service.key + ".scale")
         await TrackerAccounts.shared.reload()
     }
@@ -191,6 +192,8 @@ actor Accounts {
         grant.login = UUID().uuidString
         refreshing.removeValue(forKey: service)?.cancel()
         try await store(grant, for: service)
+        // It may be another account's from here on.
+        UserDefaults.standard.removeObject(forKey: service.key + ".id")
         await describe(service)
     }
 
@@ -240,6 +243,72 @@ actor Accounts {
         }
         return Grant(access: access, refresh: result.string("refresh_token") ?? fields["refresh_token"],
                      expires: result.number("expires_in").map { Date.now.addingTimeInterval(Double($0)) }, client: fields["client_id"])
+    }
+}
+
+/// The sign-ins in a backup, the way the Android app stores them.
+extension Accounts {
+    private static func names(_ service: Service) -> (token: String, id: String, name: String, password: String) {
+        func key(_ name: String) -> String { SettingValues.secret + name + "_\(service.rawValue)" }
+        return (key("track_token"), key("pref_mangasync_username"), key("pref_mangasync_displayname"), key("pref_mangasync_password"))
+    }
+
+    func settings() async -> SettingValues {
+        var values: SettingValues = [:]
+        for service in Service.trackers where !service.expired {
+            let defaults = UserDefaults.standard
+            if stored(service) != nil, defaults.string(forKey: service.key + ".id") == nil { await describe(service) }
+            // Asking for the account may have renewed the sign-in, so it is read after that. Android takes an
+            // account without an id for signed out.
+            guard let grant = stored(service), let id = defaults.string(forKey: service.key + ".id"), !id.isEmpty,
+                  let text = Self.token(grant, service) else { continue }
+            let names = Self.names(service)
+            values[names.token] = .string(text)
+            values[names.id] = .string(id)
+            values[names.password] = .string(grant.access)
+            if let name = defaults.string(forKey: service.key + ".name"), !name.isEmpty { values[names.name] = .string(name) }
+        }
+        return values
+    }
+
+    /// The sign-in as Android writes it, or nil when it would be of no use there.
+    static func token(_ grant: Grant, _ service: Service) -> String? {
+        let expires = Int64(grant.expires?.timeIntervalSince1970 ?? 0)
+        var token: Object = ["access_token": grant.access, "refresh_token": grant.refresh ?? ""]
+        if service != .anilist, grant.refresh == nil { return nil }
+        switch service {
+        case .anilist:
+            // Its sign-ins last a year. How old a pasted one is isn't known, and none reads as expired.
+            let end = grant.expires ?? .now.addingTimeInterval(365 * 86_400)
+            token = ["access_token": grant.access, "expires": Int64(end.timeIntervalSince1970) * 1000]
+        case .mal: token.merge(["token_type": "Bearer", "expires_in": 0, "created_at": expires]) { $1 }
+        case .comick: token.merge(["expires_at": expires, "scope": "library:read library:write offline_access"]) { $1 }
+        default: token["expires_at"] = expires
+        }
+        return (try? jsonBytes(token)).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    static func grant(_ token: String, _ service: Service) -> Grant? {
+        guard let token = try? jsonObject(Data(token.utf8)), let access = token.string("access_token"), !access.isEmpty else { return nil }
+        let expires: Double? = switch service {
+        case .anilist: token.number("expires").map { Double($0) / 1000 }
+        case .mal: token.number("created_at").map { Double($0) + Double(token.number("expires_in") ?? 0) }
+        default: token.number("expires_at").map(Double.init)
+        }
+        // A date thousands of years ahead is none, and too large to be written again.
+        guard expires ?? 0 < 100_000_000_000 else { return nil }
+        let client = service.clientID
+        return Grant(access: access, refresh: token.string("refresh_token"),
+                     expires: expires.flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0) : nil }, client: client.isEmpty ? nil : client)
+    }
+
+    /// Signs in with what a backup holds, where nobody is signed in: an older sign-in must not take
+    /// the place of one that works.
+    func restore(_ values: SettingValues) async {
+        for service in Service.trackers where !service.connected || service.expired {
+            guard case .string(let text) = values[Self.names(service).token], let grant = Self.grant(text, service) else { continue }
+            try? await signIn(grant, to: service)
+        }
     }
 }
 

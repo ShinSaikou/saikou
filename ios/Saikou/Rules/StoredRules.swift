@@ -1,8 +1,7 @@
 import Foundation
 
 /// Settings that are stored together.
-protocol StoredRules: Codable, Equatable {
-    static var key: String { get }
+protocol StoredRules: Codable, Equatable, SettingGroup {
     init()
 }
 

@@ -26,6 +26,7 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import okio.buffer
@@ -151,6 +152,27 @@ internal class Sources(
         }
         (SourcePreferencesFiles.forSource(context, params.sourceId.toLong()) as? StoredPreferences)?.flush()
         return PreferenceResult(accepted, preferences(SourceParams(params.sourceId)))
+    }
+
+    /** What each installed source stores, by the source's id, for a backup. */
+    suspend fun settings(): Map<String, JsonObject> = withContext(Dispatchers.IO) {
+        manager.isInitialized.first { it }
+        manager.sources.value.filterIsInstance<ConfigurableSource>().mapNotNull { source ->
+            val stored = SourcePreferencesFiles.forSource(context, source.id) as? StoredPreferences
+            stored?.toJson()?.takeIf { it.isNotEmpty() }?.let { source.id.toString() to it }
+        }.toMap()
+    }
+
+    /**
+     * Stores the settings of a backup over the ones here, also those of sources that aren't installed
+     * yet. Returns for how many sources.
+     */
+    suspend fun restoreSettings(settings: Map<String, JsonObject>): Int = withContext(Dispatchers.IO) {
+        settings.count { (id, values) ->
+            val stored = SourcePreferencesFiles.forSource(context, id.toLongOrNull() ?: return@count false) as? StoredPreferences
+            stored?.restore(values)
+            stored?.flush() == true
+        }
     }
 
     /** Asks the source whether it takes [value], and stores it when it does. */

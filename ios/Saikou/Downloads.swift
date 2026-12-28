@@ -37,7 +37,7 @@ final class Downloads {
         case storage = "Downloads stopped: less than 200 MB of storage is free"
     }
 
-    static let wifiOnly = "downloads.wifiOnly"
+    nonisolated static let wifiOnly = "downloads.wifiOnly"
 
     private(set) var keys = Set((try? FileManager.default.contentsOfDirectory(atPath: Artwork.downloads.path)) ?? [])
     private(set) var counts: [String: Int] = [:]

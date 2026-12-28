@@ -76,24 +76,29 @@ A SwiftUI manga reader for iOS 26 and later. The embedded Java VM runs third-par
 
 ### Library and accounts
 
-- **More > Backup > Create backup** saves a compressed `.tachibk` in Files. It includes online
-  titles, categories, chapters, per-title reading modes and chapter settings, reading progress,
-  notes, history, bookmarks, tracking links and enabled HTTPS repositories without URL credentials
-  or query parameters. Extension packages and trust decisions stay on the device.
-  Keep a separate copy of local comics. **More > Data and storage** has CSV export, cache cleanup
-  and optional automatic backups. After the interval elapses, the next foreground session
-  saves an app-local copy. Deleting the app also deletes those copies. Export them to Files
-  from **Automatic backups** to keep them outside the app.
-- **More > Backup > Restore backup** opens a Saikou or compatible `.tachibk` file from Files. Review the
-  preview and tap **Merge into library**. Saikou reads compressed and uncompressed backups and
-  keeps existing titles. It restores chapters, bookmarks, categories, history, progress,
-  page notes and tracking links. Recent updates use the backup’s chapter upload and fetch dates.
-  **Restore extension repositories** and **Install missing extensions** are on by default.
-  Review new HTTPS repositories before confirming. The library saves first, then Saikou fetches
-  their indexes and installs missing packages by source ID. Check **Last restore report**
-  for failures or extensions awaiting trust. To repair an earlier restore, use **Browse >
-  Extensions > Install missing extensions** with your configured repositories. Preferences, downloads,
-  credentials and merged groups are excluded.
+- **More > Backup** has a tab for making a backup and one for restoring one. **Create** saves a
+  compressed `.tachibk` in Files, with ten choices: library entries, categories, chapters, tracking,
+  reading history, entries read outside the library, app settings, extension repositories, source
+  settings and private settings. The details, covers and manual order you gave a title go along.
+  **Private settings** are the tracker sign-ins and what sources call private; they are off unless you
+  turn them on. Repositories go along without URL credentials or query parameters. Extension
+  packages, trust decisions, downloads and local comics stay on the device.
+- **Restore** opens a Saikou or compatible `.tachibk`, compressed or not. It first says what the file
+  holds and which sources, trackers and repositories are missing here; **Restore** in that card then
+  merges it into the library, and what you had stays. The app and the Android app share the names and
+  values of their settings, listed in `Saikou/Backup/AndroidSettings.swift`. Settings only the Android
+  app has are kept and come back in the next backup, and ones with a value this app lacks are named in
+  the report. The app lock is only restored on a phone with a passcode, and sign-ins only for services
+  you aren't signed in to.
+- **Install extensions** installs what the backup's sources need from the repositories you already
+  had. Extensions from a repository the backup adds wait for **Install all** in the restore report.
+  The report also lists failures, extensions awaiting trust and sources without an extension. To repair
+  an earlier restore, use **Browse > Extensions > Install missing extensions**. Merged entries come as
+  separate titles, because the app has no merged entries yet.
+- **More > Data and storage** has automatic backups, CSV export and cache cleanup. Automatic backups
+  are made every 12 hours unless you choose otherwise, when the app is opened and the interval has
+  passed, without private settings, and the last four are kept. Deleting the app also deletes them.
+  Save a copy from **Backup > Restore** to keep one outside the app.
 - **More > Settings > Sync** supports Google Drive app data and HTTPS WebDAV. Use the same Google account
   and OAuth project as Android, or the same WebDAV parent folder. **Download changes** only
   pulls. **Sync now** also uploads the online library, categories, chapter progress, bookmarks,

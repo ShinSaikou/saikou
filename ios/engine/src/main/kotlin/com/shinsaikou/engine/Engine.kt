@@ -143,6 +143,8 @@ class Engine(
         rpc.on<CoverParams, _>("source.fetchCover") { sources.cover(it) }
         rpc.on<SourceParams, _>("source.preferences") { sources.preferences(it) }
         rpc.on<PreferenceParams, _>("source.setPreference") { sources.setPreference(it) }
+        rpc.on<Empty, _>("settings.read") { sources.settings() }
+        rpc.on<SettingsParams, _>("settings.write") { CountBody(sources.restoreSettings(it.settings)) }
 
         rpc.on<CookieParams, _>("net.cookies.set") { params ->
             val added = params.cookies.mapNotNull { it.toCookie() }

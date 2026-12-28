@@ -69,18 +69,22 @@ struct TrackerAPI: Sendable {
 
     // MARK: The account
 
-    /// The account's name, and how it wants scores shown.
-    func profile() async throws -> (name: String, scale: String?) {
+    /// The account's name and what the service calls it, and how it wants scores shown.
+    func profile() async throws -> (name: String, id: String, scale: String?) {
         switch service {
-        case .mal: return (try await request(HTTP.url(mal + "/users/@me")).string("name") ?? "", nil)
+        case .mal:
+            let name = try await request(HTTP.url(mal + "/users/@me")).string("name") ?? ""
+            return (name, name, nil)
         case .anilist:
-            let viewer = try await graphql("{ Viewer { name mediaListOptions { scoreFormat } } }").object("Viewer")
-            return (viewer.string("name") ?? "", viewer.object("mediaListOptions").string("scoreFormat"))
+            let viewer = try await graphql("{ Viewer { id name mediaListOptions { scoreFormat } } }").object("Viewer")
+            return (viewer.string("name") ?? "", viewer.number("id").map { "\($0)" } ?? "", viewer.object("mediaListOptions").string("scoreFormat"))
         case .mangabaka:
             let user = try await request(HTTP.url(baka + "/my/profile")).object("data")
             let names = [user.string("nickname"), user.string("preferred_username")].compactMap { $0?.isEmpty == false ? $0 : nil }
-            return (names.first ?? "", user.number("rating_steps").map { "\($0)" })
-        case .comick: return (try await request(HTTP.url(Service.resource + "/me")).string("username") ?? "", nil)
+            return (names.first ?? "", user.string("id") ?? "", user.number("rating_steps").map { "\($0)" })
+        case .comick:
+            let user = try await request(HTTP.url(Service.resource + "/me"))
+            return (user.string("username") ?? "", user.string("id") ?? "", nil)
         case .drive: throw TransferError.invalid
         }
     }

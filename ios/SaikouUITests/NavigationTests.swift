@@ -62,22 +62,30 @@ final class NavigationTests: XCTestCase {
         let app = XCUIApplication()
         continueAfterFailure = false
         app.launch()
-        for name in ["tab.More", "Data and storage", "Automatic backups", "Restore backup"] {
+        for name in ["tab.More", "Data and storage", "Automatic backups"] {
             let item = app.buttons[name].firstMatch
             XCTAssertTrue(item.waitForExistence(timeout: 12), name)
             if !item.isHittable { app.swipeUp() }
             item.tap()
         }
-        let catalogs = app.switches["Restore extension repositories"].firstMatch
-        XCTAssertTrue(catalogs.waitForExistence(timeout: 15))
-        XCTAssertEqual(catalogs.value as? String, "1")
-        XCTAssertEqual(app.switches["Install missing extensions"].firstMatch.value as? String, "1")
-        let merge = app.buttons["Merge into library"]
-        if !merge.isHittable { app.swipeUp() }
-        merge.tap()
-        XCTAssertTrue(app.alerts.buttons["Add and install"].waitForExistence(timeout: 5))
-        app.alerts.buttons["Cancel"].tap()
-        XCTAssertTrue(merge.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Restore backup"].waitForExistence(timeout: 15))
+        let saved = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Automatic backup, ")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        if !saved.isHittable { app.swipeUp() }
+        saved.tap()
+        XCTAssertTrue(app.alerts.buttons["Restore"].waitForExistence(timeout: 5))
+        app.alerts.buttons["Restore"].tap()
+        // The check card offers the choice before anything changes.
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 15))
+        // The tab is called Restore too, so the preview's button is the second one.
+        let restore = app.buttons.matching(identifier: "Restore")
+        let offered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: restore)
+        XCTAssertEqual(XCTWaiter().wait(for: [offered], timeout: 5), .completed)
+        if !cancel.isHittable { app.swipeUp() }
+        cancel.tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 1"), object: restore)
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 5), .completed)
     }
 
     @MainActor
@@ -99,9 +107,9 @@ final class NavigationTests: XCTestCase {
             else { open("Back") }
         }
         open("Backup")
-        open("Restore backup")
-        XCTAssertTrue(app.buttons["Choose backup"].waitForExistence(timeout: 5))
-        back()
+        XCTAssertTrue(app.buttons["Create backup"].waitForExistence(timeout: 5))
+        open("Restore")
+        XCTAssertTrue(app.buttons["Restore backup"].waitForExistence(timeout: 5))
         back()
         open("Settings")
         open("Sync")

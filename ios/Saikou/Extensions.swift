@@ -213,7 +213,7 @@ struct ExtensionList: View {
             Button("Install") {
                 guard let host = runtime.host else { return }
                 let missing = catalog.missingSources(in: library)
-                Task { report = await catalog.restore(addresses: [], missing: missing, install: true, host: host).joined(separator: "\n") }
+                Task { report = await catalog.restore(addresses: [], missing: missing, install: true, host: host).summary }
             }
         } message: {
             Text("Find extensions for the sources your library needs in your configured repositories. Extensions run on your phone.")

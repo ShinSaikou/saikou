@@ -77,9 +77,9 @@ struct StorageScreen: View {
     @State private var remove = false
     @State private var document: BackupDocument?
     @State private var exporting = false
-    @AppStorage("automaticBackup.hours") private var hours = 0
-    @AppStorage("automaticBackup.keep") private var keep = 4
-    @AppStorage("automaticBackup.last") private var last = 0.0
+    @AppStorage(AutomaticBackups.hoursKey) private var hours = AutomaticBackups.usualHours
+    @AppStorage(AutomaticBackups.keepKey) private var keep = AutomaticBackups.usualKeep
+    @AppStorage(AutomaticBackups.lastKey) private var last = 0.0
     private func bytes(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
     private var unused: [String] {
         let favorites = Set(library.favorites.map(\.id))
@@ -95,13 +95,12 @@ struct StorageScreen: View {
                 $0 == 0 ? "Off" : $0 == 168 ? "Weekly" : "\($0) h"
             }
             if hours > 0 {
-                Text("On opening the app when the interval has elapsed.").font(.footnote)
-                SliderRow("Automatic backups to keep", 1...10, value: $keep)
+                Text("When the app is opened and the interval has passed.").font(.footnote)
+                SliderRow("Automatic backups to keep", 2...10, value: $keep)
             }
             OptionLink("Create backup", .settingsBackupRestore, "Create or restore a local backup") { BackupScreen() }
-            OptionLink("Automatic backups", .folder, last == 0 ? "Never backed up" : Date(timeIntervalSince1970: last).formatted()) {
-                SavedBackups()
-            }
+            OptionLink("Automatic backups", .folder, last == 0 ? "Never backed up" : "Last automatically backed up: " +
+                Date(timeIntervalSince1970: last).formatted(date: .abbreviated, time: .shortened)) { BackupScreen(tab: 1) }
             Button {
                 document = BackupDocument(bytes: library.csv())
                 exporting = true

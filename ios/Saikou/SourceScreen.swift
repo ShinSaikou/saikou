@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor @Observable
 final class SourceFeed {
     enum Mode { case popular, latest, search }
-    static let layoutKey = "source.layout"
+    nonisolated static let layoutKey = "source.layout"
 
     let source: Source
     private(set) var mode: Mode

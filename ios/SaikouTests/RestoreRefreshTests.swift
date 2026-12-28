@@ -22,6 +22,11 @@ private actor TestHost: CatalogHost, ChapterProvider {
     var added: [String] = []
     var downloaded: [InstallParams] = []
     var requests: [MangaUpdateParams] = []
+    private var newKey: String?
+    private var unreadable = false
+
+    func changeKeyOnRefresh(_ key: String) { newKey = key }
+    func failOffers() { unreadable = true }
 
     init(catalogs: [Repo] = [], offers: [AvailableExtension] = [], live: [Source] = []) {
         self.catalogs = catalogs
@@ -32,8 +37,14 @@ private actor TestHost: CatalogHost, ChapterProvider {
     func repos() -> [Repo] { catalogs }
     func sources() -> [Source] { live }
     func installedExtensions() -> [InstalledExtension] { disk }
-    func availableExtensions(_ params: ListAvailableParams) -> [AvailableExtension] { offers }
-    func refreshRepos() -> [String] { [] }
+    func availableExtensions(_ params: ListAvailableParams) throws -> [AvailableExtension] {
+        if unreadable { throw URLError(.notConnectedToInternet) }
+        return offers
+    }
+    func refreshRepos() -> [String] {
+        if let newKey { for i in catalogs.indices { catalogs[i].signingKeyFingerprint = newKey } }
+        return []
+    }
     func addRepo(url: String) throws -> Repo {
         added.append(url)
         if url.contains("broken") { throw URLError(.notConnectedToInternet) }
@@ -128,10 +139,10 @@ struct RestoreRefreshTests {
         let new = store("https://example.org/new/index.pb")
         let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
-        let data = try await image.backup(catalogs: [
+        let data = try await image.backup(BackupOptions(), BackupParts(catalogs: [
             new, store("https://EXAMPLE.org/new/repo.json"), store("https://user:pass@example.org/"),
             store("https://example.org/token?secret=1"), store("http://example.org/http"),
-        ])
+        ]))
         try data.write(to: file)
         let preview = try await RestorePreview.read(file, into: LibraryImage(), sources: [])
         #expect(preview.catalogs == [new.indexUrl])
@@ -147,13 +158,87 @@ struct RestoreRefreshTests {
         let addresses = preview.catalogs + ["https://EXAMPLE.org/old/index.min.json"]
         let report = await catalog.restore(addresses: addresses, missing: missing, install: true, host: host)
         #expect(await host.added == [new.indexUrl])
-        #expect(await host.downloaded == [InstallParams(pkgName: "preferred", repoIndexUrl: old.indexUrl),
-                                          InstallParams(pkgName: "added", repoIndexUrl: new.indexUrl)])
-        #expect(report.contains("All sources are available."))
+        #expect(report.added == [new.indexUrl])
+        #expect(await host.downloaded == [InstallParams(pkgName: "preferred", repoIndexUrl: old.indexUrl)])
+        #expect(report.installed == ["preferred"])
+        // The backup's own repository offers this one, so it waits for a tap.
+        #expect(report.waiting == [.init(package: "added", name: "added", repository: new.indexUrl, title: "Sample")])
+        #expect(report.errors.isEmpty && report.notFound.isEmpty)
+        let done = await catalog.installWaiting(report, host: host)
+        #expect(done.waiting.isEmpty && done.installed == ["preferred", "added"])
+        #expect(await host.downloaded.last == InstallParams(pkgName: "added", repoIndexUrl: new.indexUrl))
         #expect(catalog.sources.count == 3)
         _ = await catalog.restore(addresses: addresses, missing: missing, install: true, host: host)
         #expect(await host.added.count == 1)
         #expect(await host.downloaded.count == 2)
+        #expect(catalog.busy == nil)
+    }
+
+    @Test func aRepositoryWhoseSigningKeyChangedCountsAsNew() async throws {
+        let repo = store("https://example.org/index.pb")
+        let host = TestHost(catalogs: [repo], offers: [offer("alpha", ["1"], repo)])
+        await host.changeKeyOnRefresh("456")
+        let report = await Catalog().restore(addresses: [], missing: ["1": "Alpha"], install: true, host: host)
+        #expect(await host.downloaded.isEmpty)
+        #expect(report.waiting.map(\.package) == ["alpha"])
+        #expect(report.notFound.isEmpty)
+    }
+
+    @Test func nothingIsInstalledWithoutARepositoryThatWasAlreadyThere() async throws {
+        let repo = store("https://example.org/index.pb")
+        let host = TestHost(offers: [offer("alpha", ["1"], repo)])
+        let report = await Catalog().restore(addresses: [repo.indexUrl], missing: ["1": "Alpha"], install: true, host: host)
+        #expect(await host.downloaded.isEmpty)
+        #expect(report.added == [repo.indexUrl] && report.waiting.map(\.package) == ["alpha"])
+    }
+
+    private func waiting(_ package: String, _ repo: Repo) -> ExtensionReport.Waiting {
+        .init(package: package, name: package, repository: repo.indexUrl, title: repo.name)
+    }
+
+    /// A saved report can be tapped before anything has read the repositories in this start.
+    @Test func waitingOnesAreInstalledAfterAFreshStartOnceTheOffersAreRead() async {
+        let repo = store("https://example.org/index.pb")
+        let host = TestHost(catalogs: [repo], offers: [offer("alpha", ["1"], repo)])
+        let catalog = Catalog()
+        #expect(catalog.available.isEmpty)
+        var report = ExtensionReport()
+        report.waiting = [waiting("alpha", repo)]
+        let done = await catalog.installWaiting(report, host: host)
+        #expect(await host.downloaded == [InstallParams(pkgName: "alpha", repoIndexUrl: repo.indexUrl)])
+        #expect(done.installed == ["alpha"] && done.waiting.isEmpty && done.errors.isEmpty)
+        #expect(catalog.busy == nil)
+    }
+
+    @Test func aWaitingOneIsNotTakenFromAnotherRepositoryOfTheReport() async {
+        let first = store("https://example.org/alpha/index.pb")
+        let second = store("https://example.org/beta/index.pb")
+        // The first repository no longer offers what it was listed with. The second does.
+        let host = TestHost(catalogs: [first, second], offers: [offer("alpha", ["1"], second), offer("beta", ["2"], second)])
+        var report = ExtensionReport()
+        report.waiting = [waiting("alpha", first), waiting("beta", second)]
+        let done = await Catalog().installWaiting(report, host: host)
+        #expect(await host.downloaded == [InstallParams(pkgName: "beta", repoIndexUrl: second.indexUrl)])
+        #expect(done.installed == ["beta"])
+        #expect(done.waiting == [waiting("alpha", first)])
+    }
+
+    @Test func waitingOnesStayWithOneErrorWhileTheOffersCannotBeRead() async {
+        let repo = store("https://example.org/index.pb")
+        let host = TestHost(catalogs: [repo], offers: [offer("alpha", ["1"], repo)])
+        await host.failOffers()
+        let catalog = Catalog()
+        var report = ExtensionReport()
+        report.waiting = [waiting("alpha", repo)]
+        report.errors = ["Broken"]
+        let once = await catalog.installWaiting(report, host: host)
+        let twice = await catalog.installWaiting(once, host: host)
+        for done in [once, twice] {
+            #expect(done.waiting == report.waiting && done.installed.isEmpty && done.failed.isEmpty)
+            #expect(done.errors.count == 2 && done.errors.first == "Broken")
+            #expect(done.errors.last?.hasPrefix("Repository refresh failed. ") == true)
+        }
+        #expect(await host.downloaded.isEmpty)
         #expect(catalog.busy == nil)
     }
 
@@ -166,10 +251,11 @@ struct RestoreRefreshTests {
         #expect(await host.downloaded.isEmpty)
         let report = await catalog.restore(addresses: ["https://broken.example.org/index.pb"], missing: missing,
                                            install: true, host: host)
-        #expect(report.contains { $0.contains("Couldn’t add") })
-        #expect(report.contains { $0.contains("Couldn’t install broken") })
-        #expect(report.contains { $0.contains("Review trust") && $0.contains("review") })
-        #expect(report.contains { $0.contains("Unavailable") })
+        #expect(report.errors.contains { $0.contains("Couldn’t add") })
+        #expect(report.errors.contains { $0.contains("Couldn’t install broken") })
+        #expect(report.failed == ["broken"])
+        #expect(report.installed == ["review", "ok"] && report.untrusted == ["review"])
+        #expect(report.notFound == ["Unavailable"])
         #expect(catalog.sources.map(\.id) == ["3"])
         _ = await catalog.restore(addresses: [], missing: missing, install: true, host: host)
         #expect(await host.downloaded.map(\.pkgName) == ["broken", "review", "ok", "broken"])

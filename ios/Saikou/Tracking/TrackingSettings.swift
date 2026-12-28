@@ -11,10 +11,7 @@ struct TrackingSettings: View {
 
     var body: some View {
         SettingsPage("Tracking") {
-            HStack(alignment: .top, spacing: 16) {
-                Image(.info)
-                Text("Saikou sends the chapters you read to the trackers you sign in to. It changes the app’s chapters only when you compare and choose to.")
-            }.font(.subheadline).foregroundStyle(colors.muted)
+            InlineNotice("Saikou sends the chapters you read to the trackers you sign in to. It changes the app’s chapters only when you compare and choose to.")
             SectionCaption("Trackers", accent: true).padding(.top, 8)
             ForEach(Service.trackers) { row($0) }
             ForEach(accounts.signedIn) { service in

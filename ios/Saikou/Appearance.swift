@@ -249,6 +249,20 @@ struct BarMenu<Items: View>: View {
     }
 }
 
+/// A line that explains the settings around it.
+struct InlineNotice: View {
+    let text: LocalizedStringKey
+    @Environment(\.palette) private var colors
+    init(_ text: LocalizedStringKey) { self.text = text }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 16) {
+            Image(.info)
+            Text(text)
+        }.font(.subheadline).foregroundStyle(colors.muted)
+    }
+}
+
 struct SectionCaption: View {
     let title: String
     let accent: Bool

@@ -305,6 +305,9 @@ internal class PreferenceBody(
 internal class PreferenceParams(val sourceId: String, val index: Int, val key: String? = null, val value: JsonElement)
 
 @Serializable
+internal class SettingsParams(val settings: Map<String, JsonObject>)
+
+@Serializable
 internal class PreferenceResult(val accepted: Boolean, val preferences: List<PreferenceBody>)
 
 @Serializable
