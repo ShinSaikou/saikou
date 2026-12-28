@@ -29,7 +29,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.BookmarkRemove
 import androidx.compose.material.icons.outlined.Delete
@@ -45,16 +44,12 @@ import androidx.compose.material.icons.outlined.FlipToBack
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.RemoveDone
 import androidx.compose.material.icons.outlined.SelectAll
-import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -77,7 +72,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -100,6 +94,7 @@ import com.shinsaikou.ui.chapter.ChapterDownloadControl
 import com.shinsaikou.ui.chapter.ChapterMarkedText
 import com.shinsaikou.ui.chapter.chapterProgress
 import com.shinsaikou.ui.chapter.chapterUploadDate
+import com.shinsaikou.ui.components.CategoryCheck
 import com.shinsaikou.ui.components.ChangeCategoryDialog
 import com.shinsaikou.ui.components.DownloadAction
 import com.shinsaikou.ui.components.DownloadDropdownMenu
@@ -110,7 +105,6 @@ import com.shinsaikou.ui.components.ListRowBody
 import com.shinsaikou.ui.components.ScreenTopBar
 import com.shinsaikou.ui.components.SaikouSnackbarHost
 import com.shinsaikou.ui.components.selectionTopBarColors
-import com.shinsaikou.ui.components.categoryChecks
 import com.shinsaikou.ui.migration.MigrateMangaDialog
 import com.shinsaikou.ui.util.ErrorText
 import com.shinsaikou.ui.util.copyToClipboard
@@ -299,7 +293,6 @@ fun MangaDetailScreen(
                             MangaOverflowMenu(
                                 expanded = menuExpanded,
                                 onExpandedChange = { menuExpanded = it },
-                                showWebView = success.webViewUrl != null,
                                 onRefresh = { viewModel.refresh() },
                                 onReadingMode = viewModel::showReadingMode,
                                 onEditDetails = viewModel::showEditDetails,
@@ -312,7 +305,7 @@ fun MangaDetailScreen(
                                 onMergeWith = {
                                     navigator.open(Route.MergeSearch(success.manga.id))
                                 }.takeIf { success.mergedEntries },
-                                onOpenInWebView = viewModel::openInWebView,
+                                onEditCategories = viewModel::editCategories.takeIf { success.manga.favorite },
                             )
                         }
                     },
@@ -365,8 +358,10 @@ fun MangaDetailScreen(
                                 MangaHeader(
                                     success,
                                     viewModel::toggleFavorite,
-                                    viewModel::openTracking,
+                                    viewModel::editCategories,
                                     viewModel::showUpdateInterval,
+                                    viewModel::openTracking,
+                                    viewModel::openInWebView,
                                     viewModel::toggleDescription,
                                     viewModel::showCover,
                                     viewModel::showNotes,
@@ -396,8 +391,10 @@ fun MangaDetailScreen(
                             MangaHeader(
                                 success,
                                 viewModel::toggleFavorite,
-                                viewModel::openTracking,
+                                viewModel::editCategories,
                                 viewModel::showUpdateInterval,
+                                viewModel::openTracking,
+                                viewModel::openInWebView,
                                 viewModel::toggleDescription,
                                 viewModel::showCover,
                                 viewModel::showNotes,
@@ -483,23 +480,21 @@ private fun MangaDownloadMenu(onDownload: (DownloadAction) -> Unit) {
  * only way to reach a chapter fetch and a gesture is unreachable both to a script and to an owner
  * who does not know it is there. Reading mode opens this entry's reader overrides, which are
  * per entry and so have nowhere else to live. Edit details (phase 5 unit ED) opens the owner's
- * title and description for the entry, and Notes the owner's notes on it. The WebView item appears
- * only for a source with a web presence. Migrate, after Reading mode as in upstream, is null and
- * absent while the entry is not in the library. Merge with... is null and absent while Merged
- * entries is off in Experimental.
+ * title and description for the entry, and Notes the owner's notes on it. Edit categories, which
+ * holding the header's heart also opens, and Migrate are null and absent while the entry is not in
+ * the library. Merge with... is null and absent while Merged entries is off in Experimental.
  */
 @Composable
 private fun MangaOverflowMenu(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
-    showWebView: Boolean,
     onRefresh: () -> Unit,
     onReadingMode: () -> Unit,
     onEditDetails: () -> Unit,
     onNotes: () -> Unit,
     onMigrate: (() -> Unit)?,
     onMergeWith: (() -> Unit)?,
-    onOpenInWebView: () -> Unit,
+    onEditCategories: (() -> Unit)?,
 ) {
     Box {
         IconButton(onClick = { onExpandedChange(true) }, modifier = Modifier.testTag(MANGA_OVERFLOW_TAG)) {
@@ -524,6 +519,15 @@ private fun MangaOverflowMenu(
                     onReadingMode()
                 },
             )
+            if (onEditCategories != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.action_edit_categories)) },
+                    onClick = {
+                        onExpandedChange(false)
+                        onEditCategories()
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.manga_edit_details)) },
                 onClick = {
@@ -556,15 +560,6 @@ private fun MangaOverflowMenu(
                     },
                 )
             }
-            if (showWebView) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.action_open_in_web_view)) },
-                    onClick = {
-                        onExpandedChange(false)
-                        onOpenInWebView()
-                    },
-                )
-            }
         }
     }
 }
@@ -577,18 +572,13 @@ private fun MangaOverflowMenu(
  * scanlator dialog reads both scanlator sets and the ranking, and the reading mode sheet reads the
  * per-entry overrides beside the two global defaults. None of that fits in the dialog case, and
  * putting it there would be a second copy of state the projection already carries.
- *
- * The category rows are remembered against the dialog instance because [ChangeCategoryDialog] keys
- * its own working copy on the list it was given; rebuilding that list on every recomposition would
- * throw away every box the owner had ticked. Both rows of a single entry are either on or off,
- * never partly applied, so [categoryChecks] is handed a total of one.
  */
 @Composable
 private fun MangaDialogs(
     state: MangaDetailViewModel.State.Success?,
     onDismissRequest: () -> Unit,
     onAddAnyway: () -> Unit,
-    onConfirmCategories: (List<Long>) -> Unit,
+    onConfirmCategories: (List<CategoryCheck>) -> Unit,
     onOpenDuplicate: (Long) -> Unit,
     onMigrateDuplicate: (Long) -> Unit,
     onMergeDuplicate: (Long) -> Unit,
@@ -640,18 +630,11 @@ private fun MangaDialogs(
             onDismissRequest = onDismissRequest,
             onFailed = onMigrationFailed,
         )
-        is MangaDetailViewModel.Dialog.ChangeCategory -> {
-            val rows = remember(dialog) {
-                categoryChecks(dialog.categories, dialog.selected.associateWith { 1 }, total = 1)
-            }
-            ChangeCategoryDialog(
-                rows = rows,
-                onDismissRequest = onDismissRequest,
-                onConfirm = { chosen ->
-                    onConfirmCategories(chosen.filter { it.state == ToggleableState.On }.map { it.id })
-                },
-            )
-        }
+        is MangaDetailViewModel.Dialog.ChangeCategory -> ChangeCategoryDialog(
+            rows = dialog.rows,
+            onDismissRequest = onDismissRequest,
+            onConfirm = onConfirmCategories,
+        )
         MangaDetailViewModel.Dialog.ChapterSettings -> ChapterSettingsSheet(
             state = state,
             onDismissRequest = onDismissRequest,
@@ -743,6 +726,7 @@ private fun MangaDialogs(
             cadence = state.updateCadence,
             chosenDays = state.manga.fetchInterval.takeIf { it < 0 }?.let { -it },
             offerChoice = state.offersIntervalChoice,
+            inLibrary = state.manga.favorite,
             relativeTime = state.relativeTime,
             dateFormat = state.dateFormat,
             onChoose = onSetUpdateInterval,
@@ -990,8 +974,8 @@ private fun ChapterRow(
 }
 
 /**
- * The entry's header: the cover, the title, the author, the status and the source, then add to
- * library and tracking. The description folds to three lines with an expand control while it runs
+ * The entry's header: the cover, the title, the author, the status and the source, then the row of
+ * actions ([MangaActions]). The description folds to three lines with an expand control while it runs
  * longer, and every genre follows as a chip. A tap on a genre searches the library for it
  * (`genre:"X"`), a tap on the title or the author searches every source for it, as upstream's
  * header does, and a long press on a genre, the title or the author copies it.
@@ -1005,8 +989,10 @@ private fun ChapterRow(
 private fun MangaHeader(
     state: MangaDetailViewModel.State.Success,
     onToggleFavorite: () -> Unit,
-    onTracking: () -> Unit,
+    onEditCategories: () -> Unit,
     onUpdateInterval: () -> Unit,
+    onTracking: () -> Unit,
+    onOpenInWebView: () -> Unit,
     onToggleDescription: () -> Unit,
     onCoverClick: () -> Unit,
     onNotesClick: () -> Unit,
@@ -1024,19 +1010,14 @@ private fun MangaHeader(
             onMergedSources = onMergedSources,
             onGlobalSearch = onGlobalSearch,
         )
-        // Flowing, so a narrow pane (the tablet library's) puts the tracking button on its own line
-        // rather than breaking its label.
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = onToggleFavorite) {
-                Text(
-                    stringResource(
-                        if (manga.favorite) R.string.action_remove_from_library else R.string.action_add_to_library,
-                    ),
-                )
-            }
-            if (state.tracking.offered) TrackingButton(count = state.tracking.count, onClick = onTracking)
-            if (manga.favorite) UpdateIntervalButton(cadence = state.updateCadence, onClick = onUpdateInterval)
-        }
+        MangaActions(
+            state = state,
+            onToggleFavorite = onToggleFavorite,
+            onEditCategories = onEditCategories,
+            onUpdateInterval = onUpdateInterval,
+            onTracking = onTracking,
+            onOpenInWebView = onOpenInWebView,
+        )
         MangaDescription(
             description = manga.displayDescription?.takeIf { it.isNotBlank() },
             expanded = state.descriptionExpanded,
@@ -1285,36 +1266,6 @@ private fun MangaNotesSnippet(notes: String, onClick: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = NOTES_SNIPPET_LINES,
             overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/**
- * Upstream's tracking button (phase 3 unit T3): "Tracking" with the sync icon while no signed-in
- * tracker has a row for the entry, else the number of those rows with a tick, in the primary colour.
- */
-@Composable
-private fun TrackingButton(count: Int, onClick: () -> Unit) {
-    val tracked = count > 0
-    OutlinedButton(
-        onClick = onClick,
-        modifier = Modifier.testTag(MANGA_TRACKING_TAG),
-        colors = ButtonDefaults.outlinedButtonColors(
-            contentColor = if (tracked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        ),
-    ) {
-        Icon(
-            imageVector = if (tracked) Icons.Filled.Done else Icons.Outlined.Sync,
-            contentDescription = null,
-            modifier = Modifier.size(ButtonDefaults.IconSize),
-        )
-        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-        Text(
-            if (tracked) {
-                pluralStringResource(R.plurals.num_trackers, count, count)
-            } else {
-                stringResource(R.string.manga_tracking)
-            },
         )
     }
 }

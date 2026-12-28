@@ -83,7 +83,7 @@ class SourceBrowseSelectionTest {
             BrowsePage(mangas = listing.map { manga(it) }, hasNextPage = false, page = 1)
         }
         coEvery { updateManga.awaitUpdateFavorites(any(), any()) } returns true
-        coEvery { setMangaCategories.await(any(), any()) } returns Unit
+        coEvery { setMangaCategories.await(any(), any()) } returns true
         coEvery { setMangaDefaultChapterFlags.await(any()) } returns Unit
         coEvery { getCategories.await() } returns emptyList()
     }

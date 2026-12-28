@@ -7,6 +7,18 @@ release may change behaviour.
 
 ## Unreleased
 
+### Added
+
+- **Edit categories** for an entry in your library, in the entry screen's overflow menu and by
+  holding the heart. It used to take a selection in the library.
+
+### Changed
+
+- The entry screen's buttons are a row of icons: the heart adds the entry to your library or takes
+  it out, the hourglass says when the next chapter or check is expected, then tracking, and
+  **WebView**, which used to be in the overflow menu. The hourglass now also shows on entries that
+  are not in your library.
+
 ## 0.1.5 - 2026-11-12
 
 ### Added

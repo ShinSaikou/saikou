@@ -2,6 +2,7 @@ package com.shinsaikou.ui.manga
 
 import app.cash.sqldelight.async.coroutines.synchronous
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import androidx.compose.ui.state.ToggleableState
 import app.cash.turbine.test
 import com.shinsaikou.core.common.preferences.BasePreferences
 import com.shinsaikou.data.AndroidDatabaseHandler
@@ -51,6 +52,7 @@ import com.shinsaikou.ui.chapter.ChapterDownload
 import com.shinsaikou.ui.chapter.ChapterDownloadAction
 import com.shinsaikou.ui.chapter.ChapterDownloadTap
 import com.shinsaikou.ui.chapter.tap
+import com.shinsaikou.ui.components.CategoryCheck
 import com.shinsaikou.ui.components.DownloadAction
 import com.shinsaikou.ui.components.DuplicateEntry
 import com.shinsaikou.ui.fixture.ColdSourceRegistry
@@ -77,6 +79,9 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -150,7 +155,7 @@ class MangaDetailViewModelTest {
     private val setScanlatorPriority = mockk<SetScanlatorPriority>(relaxed = true)
     private val getNextChapters = mockk<GetNextChapters>()
     private val getCategories = mockk<GetCategories>()
-    private val setMangaCategories = mockk<SetMangaCategories>(relaxed = true)
+    private val setMangaCategories = mockk<SetMangaCategories> { coEvery { await(any(), any()) } returns true }
     private val getDuplicateLibraryManga = mockk<GetDuplicateLibraryManga>()
     private val fetchInterval = mockk<FetchInterval>()
     private val libraryPreferences = LibraryPreferences(InMemoryPreferenceStore())
@@ -2043,14 +2048,220 @@ class MangaDetailViewModelTest {
             success.offersIntervalChoice shouldBe false
         }
 
+    @Test
+    fun `the interval choice is not offered for an entry not in the library`() = runTest(testDispatcher) {
+        val success = settledWithUpdateSettings(
+            customInterval = true,
+            releaseRule = true,
+            fetchInterval = -7,
+            favorite = false,
+        )
+
+        success.offersIntervalChoice shouldBe false
+    }
+
+    @Test
+    fun `an entry not in the library shows the prediction alone, whatever the update rules say`() =
+        runTest(testDispatcher) {
+            val zone = TimeZone.currentSystemDefault()
+            val nextRelease = LocalDate(2026, 11, 20)
+            val manga = fixtureManga(favorite = false).copy(
+                fetchInterval = 7,
+                nextUpdate = nextRelease.atStartOfDayIn(zone).toEpochMilliseconds(),
+            )
+            stubSettledScreen(manga, listOf(fixtureChapter()))
+            libraryPreferences.autoUpdateInterval.set(12)
+            val viewModel = viewModel(manga.id, fromSource = false)
+
+            // In the library these would read as every update, an estimated check and a skip.
+            listOf(
+                emptySet(),
+                setOf(LibraryUpdateRestrictions.MANGA_OUTSIDE_RELEASE_PERIOD),
+                setOf(LibraryUpdateRestrictions.MANGA_HAS_UNREAD),
+            ).forEach { restrictions ->
+                libraryPreferences.autoUpdateMangaRestrictions.set(restrictions)
+                advanceUntilIdle()
+
+                val success = viewModel.state.value as MangaDetailViewModel.State.Success
+                success.updateRestrictions shouldBe restrictions
+                success.updateCadence shouldBe UpdateCadence.Predicted(7, nextRelease)
+            }
+        }
+
+    @Test
+    fun `editCategories opens the picker on the categories a library entry is in, without the system one`() =
+        runTest(testDispatcher) {
+            val manga = fixtureManga(favorite = true)
+            stubSettledScreen(manga, listOf(fixtureChapter()))
+            val system = Category(id = Category.UNCATEGORIZED_ID, name = "", order = -1L, flags = 0L)
+            val reading = Category(id = 5L, name = "Reading", order = 0L, flags = 0L)
+            val later = Category(id = 6L, name = "Later", order = 1L, flags = 0L)
+            coEvery { getCategories.await() } returns listOf(system, reading, later)
+            coEvery { getCategories.await(manga.id) } returns listOf(later)
+            val viewModel = viewModel(manga.id, fromSource = false)
+            advanceUntilIdle()
+
+            viewModel.editCategories()
+            advanceUntilIdle()
+
+            (viewModel.state.value as MangaDetailViewModel.State.Success).dialog shouldBe
+                MangaDetailViewModel.Dialog.ChangeCategory(
+                    rows = listOf(
+                        CategoryCheck(reading, ToggleableState.Off),
+                        CategoryCheck(later, ToggleableState.On),
+                    ),
+                    mangaIds = setOf(manga.id),
+                    adding = false,
+                )
+        }
+
+    @Test
+    fun `editCategories opens the picker for a library entry even with no category made yet`() =
+        runTest(testDispatcher) {
+            val manga = fixtureManga(favorite = true)
+            stubSettledScreen(manga, listOf(fixtureChapter()))
+            coEvery { getCategories.await() } returns emptyList()
+            coEvery { getCategories.await(manga.id) } returns emptyList()
+            val viewModel = viewModel(manga.id, fromSource = false)
+            advanceUntilIdle()
+
+            viewModel.editCategories()
+            advanceUntilIdle()
+
+            (viewModel.state.value as MangaDetailViewModel.State.Success).dialog shouldBe
+                MangaDetailViewModel.Dialog.ChangeCategory(emptyList(), setOf(manga.id), adding = false)
+        }
+
+    @Test
+    fun `editCategories does nothing for an entry not in the library`() = runTest(testDispatcher) {
+        val manga = fixtureManga(favorite = false)
+        stubSettledScreen(manga, listOf(fixtureChapter()))
+        coEvery { getCategories.await() } returns listOf(Category(id = 5L, name = "Reading", order = 0L, flags = 0L))
+        coEvery { getCategories.await(manga.id) } returns emptyList()
+        val viewModel = viewModel(manga.id, fromSource = false)
+        advanceUntilIdle()
+
+        viewModel.editCategories()
+        advanceUntilIdle()
+
+        (viewModel.state.value as MangaDetailViewModel.State.Success).dialog shouldBe null
+    }
+
+    /** The picker, opened by an add of an entry that is in none of the owner's two categories, or in [present]. */
+    private suspend fun TestScope.addPicker(present: List<Category> = emptyList()): MangaDetailViewModel {
+        val manga = fixtureManga(favorite = false)
+        stubSettledScreen(manga, listOf(fixtureChapter()))
+        libraryPreferences.defaultCategory.set(-1)
+        coEvery { getDuplicateLibraryManga.invoke(manga) } returns emptyList()
+        coEvery { getCategories.await() } returns listOf(READING, LATER)
+        coEvery { getCategories.await(manga.id) } returns present
+        coEvery { updateManga.awaitUpdateFavorite(manga.id, true) } returns true
+        val viewModel = viewModel(manga.id, fromSource = false)
+        advanceUntilIdle()
+        viewModel.toggleFavorite()
+        advanceUntilIdle()
+        return viewModel
+    }
+
+    private fun MangaDetailViewModel.picker() =
+        (state.value as MangaDetailViewModel.State.Success).dialog as MangaDetailViewModel.Dialog.ChangeCategory
+
+    @Test
+    fun `confirming an add writes the favourite and the answer, and says so`() = runTest(testDispatcher) {
+        val viewModel = addPicker()
+        viewModel.picker().adding shouldBe true
+
+        val events = eventsAfter(viewModel) { it.setCategories(it.picker().rows.checking(6L to ToggleableState.On)) }
+
+        events shouldContainExactly listOf(MangaDetailViewModel.Event.Snackbar(R.string.manga_added_to_library))
+        coVerify(exactly = 1) { updateManga.awaitUpdateFavorite(1L, true) }
+        coVerify(exactly = 1) { setMangaCategories.await(1L, listOf(6L)) }
+        (viewModel.state.value as MangaDetailViewModel.State.Success).dialog shouldBe null
+    }
+
+    @Test
+    fun `an add whose categories were not written says so instead of the added message`() = runTest(testDispatcher) {
+        val viewModel = addPicker()
+        coEvery { setMangaCategories.await(any(), any()) } returns false
+
+        val events = eventsAfter(viewModel) { it.setCategories(it.picker().rows.checking(6L to ToggleableState.On)) }
+
+        events shouldContainExactly listOf(MangaDetailViewModel.Event.Snackbar(R.string.manga_edit_failed))
+    }
+
+    @Test
+    fun `an add of an entry that joined the library while the picker was open keeps its date added`() =
+        runTest(testDispatcher) {
+            val viewModel = addPicker()
+            coEvery { getManga.await(1L) } returns fixtureManga(favorite = true)
+
+            val events = eventsAfter(viewModel) { it.setCategories(it.picker().rows.checking(6L to ToggleableState.On)) }
+
+            events shouldContainExactly emptyList()
+            coVerify(exactly = 0) { updateManga.awaitUpdateFavorite(any(), any()) }
+            coVerify(exactly = 1) { setMangaCategories.await(1L, listOf(6L)) }
+        }
+
+    @Test
+    fun `an edit confirmed after the entry left the library writes nothing`() = runTest(testDispatcher) {
+        val manga = fixtureManga(favorite = true)
+        stubSettledScreen(manga, listOf(fixtureChapter()))
+        coEvery { getCategories.await() } returns listOf(READING, LATER)
+        coEvery { getCategories.await(manga.id) } returns emptyList()
+        val viewModel = viewModel(manga.id, fromSource = false)
+        advanceUntilIdle()
+        viewModel.editCategories()
+        advanceUntilIdle()
+        coEvery { getManga.await(manga.id) } returns manga.copy(favorite = false)
+
+        val events = eventsAfter(viewModel) { it.setCategories(it.picker().rows.checking(6L to ToggleableState.On)) }
+
+        events shouldContainExactly emptyList()
+        coVerify(exactly = 0) { updateManga.awaitUpdateFavorite(any(), any()) }
+        coVerify(exactly = 0) { setMangaCategories.await(any(), any()) }
+    }
+
+    @Test
+    fun `an answer applies only the rows the owner changed, over the categories as they are by then`() =
+        runTest(testDispatcher) {
+            val viewModel = addPicker(present = listOf(READING))
+            // Reading was taken off and another category put on while the picker was open.
+            val other = Category(id = 7L, name = "Other", order = 2L, flags = 0L)
+            coEvery { getCategories.await(1L) } returns listOf(other)
+
+            viewModel.setCategories(viewModel.picker().rows.checking(6L to ToggleableState.On))
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { setMangaCategories.await(1L, listOf(7L, 6L)) }
+        }
+
+    @Test
+    fun `an add whose default category was not written says so instead of the added message`() =
+        runTest(testDispatcher) {
+            val manga = fixtureManga(favorite = false)
+            stubSettledScreen(manga, listOf(fixtureChapter()))
+            libraryPreferences.defaultCategory.set(5)
+            coEvery { getDuplicateLibraryManga.invoke(manga) } returns emptyList()
+            coEvery { getCategories.await() } returns listOf(READING)
+            coEvery { updateManga.awaitUpdateFavorite(manga.id, true) } returns true
+            coEvery { setMangaCategories.await(any(), any()) } returns false
+            val viewModel = viewModel(manga.id, fromSource = false)
+            advanceUntilIdle()
+
+            val events = eventsAfter(viewModel) { it.toggleFavorite() }
+
+            events shouldContainExactly listOf(MangaDetailViewModel.Event.Snackbar(R.string.manga_edit_failed))
+        }
+
     private suspend fun TestScope.settledWithUpdateSettings(
         customInterval: Boolean,
         releaseRule: Boolean,
         fetchOnce: Boolean = false,
         chapters: Int = 1,
         fetchInterval: Int = 0,
+        favorite: Boolean = true,
     ): MangaDetailViewModel.State.Success {
-        val manga = fixtureManga().copy(
+        val manga = fixtureManga(favorite = favorite).copy(
             fetchInterval = fetchInterval,
             updateStrategy = if (fetchOnce) UpdateStrategy.ONLY_FETCH_ONCE else UpdateStrategy.ALWAYS_UPDATE,
         )
@@ -3352,3 +3563,12 @@ private val EDIT = SetMangaDetailsOverride.Edit(
     status = MangaStatus.COMPLETED.code.toLong(),
     genres = listOf("Comedy"),
 )
+
+private val READING = Category(id = 5L, name = "Reading", order = 0L, flags = 0L)
+private val LATER = Category(id = 6L, name = "Later", order = 1L, flags = 0L)
+
+/** The picker's rows with the owner's taps applied: each category id to the state it was left in. */
+internal fun List<CategoryCheck>.checking(vararg taps: Pair<Long, ToggleableState>): List<CategoryCheck> {
+    val states = taps.toMap()
+    return map { it.copy(state = states[it.id] ?: it.state) }
+}

@@ -1,21 +1,14 @@
 package com.shinsaikou.ui.manga
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,29 +25,6 @@ import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import kotlin.time.Clock
 
-/** Upstream's hourglass button, in the primary colour while the owner chose the interval. */
-@Composable
-internal fun UpdateIntervalButton(cadence: UpdateCadence, onClick: () -> Unit) {
-    OutlinedButton(
-        onClick = onClick,
-        colors = ButtonDefaults.outlinedButtonColors(
-            contentColor = if (cadence is UpdateCadence.Custom) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-        ),
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.HourglassEmpty,
-            contentDescription = null,
-            modifier = Modifier.size(ButtonDefaults.IconSize),
-        )
-        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-        Text(updateCadenceLabel(cadence))
-    }
-}
-
 /**
  * Why and when the entry is checked. While [offerChoice] is on, chips set the number of days between
  * checks, [chosenDays] being the stored choice: a value restored from elsewhere that is not a chip
@@ -65,6 +35,7 @@ internal fun UpdateIntervalDialog(
     cadence: UpdateCadence,
     chosenDays: Int?,
     offerChoice: Boolean,
+    inLibrary: Boolean,
     relativeTime: Boolean,
     dateFormat: String,
     onChoose: (Int) -> Unit,
@@ -93,21 +64,15 @@ internal fun UpdateIntervalDialog(
                             relativeDateText(maxOf(cadence.nextCheck, today), relativeTime, dateFormat),
                         ),
                     )
-                    is UpdateCadence.Predicted -> {
-                        Text(
-                            stringResource(
-                                R.string.update_interval_next_release,
-                                relativeDateText(maxOf(cadence.nextRelease, today), relativeTime, dateFormat),
-                            ),
-                        )
-                        Text(stringResource(R.string.update_interval_automatic_off))
-                    }
-                    UpdateCadence.CompletedSkipped,
-                    UpdateCadence.UnreadSkipped,
-                    UpdateCadence.NotStartedSkipped,
-                    -> Text(stringResource(R.string.update_interval_refresh_note))
+                    is UpdateCadence.Predicted -> Text(
+                        stringResource(
+                            R.string.update_interval_next_release,
+                            relativeDateText(maxOf(cadence.nextRelease, today), relativeTime, dateFormat),
+                        ),
+                    )
                     else -> Unit
                 }
+                updateCadenceNote(cadence, inLibrary)?.let { Text(stringResource(it)) }
                 if (offerChoice) IntervalChoices(chosenDays = chosenDays, onChoose = onChoose)
             }
         },
@@ -139,8 +104,33 @@ private fun IntervalChoices(chosenDays: Int?, onChoose: (Int) -> Unit) {
     }
 }
 
+/** What fits under the hourglass; [updateCadenceLabel] says the same in full. */
 @Composable
-private fun updateCadenceLabel(cadence: UpdateCadence): String {
+internal fun updateCadenceCaption(cadence: UpdateCadence): String {
+    val today = rememberToday()
+    return when (cadence) {
+        UpdateCadence.CompletedSkipped,
+        UpdateCadence.UnreadSkipped,
+        UpdateCadence.NotStartedSkipped,
+        -> stringResource(R.string.update_interval_caption_skipped)
+        UpdateCadence.EveryUpdate -> stringResource(R.string.update_interval_caption_every_update)
+        UpdateCadence.FetchOnce,
+        UpdateCadence.Completed,
+        UpdateCadence.NoPrediction,
+        -> stringResource(R.string.not_applicable)
+        is UpdateCadence.Custom -> updateCadenceLabel(cadence)
+        is UpdateCadence.Estimated -> daysCaption(today.daysUntil(cadence.nextCheck))
+        is UpdateCadence.Predicted -> daysCaption(today.daysUntil(cadence.nextRelease))
+    }
+}
+
+@Composable
+private fun daysCaption(days: Int): String =
+    if (days <= 0) stringResource(R.string.relative_time_today) else daysText(days)
+
+/** The cadence in full, for a screen reader. */
+@Composable
+internal fun updateCadenceLabel(cadence: UpdateCadence): String {
     val today = rememberToday()
     return when (cadence) {
         UpdateCadence.FetchOnce -> stringResource(R.string.update_interval_label_fetch_once)
@@ -184,6 +174,19 @@ private fun updateCadenceBody(cadence: UpdateCadence): String = when (cadence) {
     is UpdateCadence.Custom -> stringResource(R.string.update_interval_body_custom, daysText(cadence.days))
     is UpdateCadence.Estimated -> stringResource(R.string.update_interval_body_estimated, daysText(cadence.days))
     is UpdateCadence.Predicted -> stringResource(R.string.update_interval_body_estimated, daysText(cadence.days))
+}
+
+/** What does check the entry, for a cadence that no automatic update acts on; null where the body says it. */
+@StringRes
+internal fun updateCadenceNote(cadence: UpdateCadence, inLibrary: Boolean): Int? = when (cadence) {
+    is UpdateCadence.Predicted ->
+        if (inLibrary) R.string.update_interval_automatic_off else R.string.update_interval_not_in_library
+    UpdateCadence.NoPrediction -> R.string.update_interval_not_in_library.takeUnless { inLibrary }
+    UpdateCadence.CompletedSkipped,
+    UpdateCadence.UnreadSkipped,
+    UpdateCadence.NotStartedSkipped,
+    -> R.string.update_interval_refresh_note
+    else -> null
 }
 
 @Composable

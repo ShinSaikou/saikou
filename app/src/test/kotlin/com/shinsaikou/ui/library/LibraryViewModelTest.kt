@@ -1417,7 +1417,7 @@ class LibraryViewModelTest {
                 ),
             )
             coEvery { getCategories.await() } returns listOf(category)
-            coEvery { setMangaCategories.await(any(), any()) } returns Unit
+            coEvery { setMangaCategories.await(any(), any()) } returns true
 
             val viewModel = viewModel()
             advanceUntilIdle()
@@ -1459,7 +1459,7 @@ class LibraryViewModelTest {
                 categories = listOf(DEFAULT_CATEGORY, favourites, archive, old),
             )
             coEvery { getCategories.await() } returns listOf(favourites, archive, old)
-            coEvery { setMangaCategories.await(any(), any()) } returns Unit
+            coEvery { setMangaCategories.await(any(), any()) } returns true
 
             val viewModel = viewModel()
             advanceUntilIdle()
@@ -1584,7 +1584,7 @@ class LibraryViewModelTest {
         feedMergedTitle()
         val archive = Category(id = 6L, name = "Archive", order = 1L, flags = 0L)
         coEvery { getCategories.await() } returns listOf(Category(id = 5L, name = "Favourites", order = 0L, flags = 0L), archive)
-        coEvery { setMangaCategories.await(any(), any()) } returns Unit
+        coEvery { setMangaCategories.await(any(), any()) } returns true
         val viewModel = viewModel()
         advanceUntilIdle()
         viewModel.toggleSelection(1L)
@@ -1596,6 +1596,31 @@ class LibraryViewModelTest {
         advanceUntilIdle()
 
         // The title shows in the categories of its members, so each member takes the whole answer.
+        listOf(1L, 2L, 3L).forEach { coVerify(exactly = 1) { setMangaCategories.await(it, listOf(5L, 6L)) } }
+    }
+
+    @Test
+    fun `a category write that fails still writes the other members, and a snackbar says so`() = runTest(testDispatcher) {
+        feedMergedTitle()
+        val archive = Category(id = 6L, name = "Archive", order = 1L, flags = 0L)
+        coEvery { getCategories.await() } returns listOf(archive)
+        coEvery { setMangaCategories.await(any(), any()) } returns true
+        coEvery { setMangaCategories.await(1L, any()) } returns false
+        val viewModel = viewModel()
+        advanceUntilIdle()
+        viewModel.toggleSelection(1L)
+        viewModel.askMoveToCategories()
+        advanceUntilIdle()
+        val dialog = viewModel.state.value.dialog as LibraryViewModel.Dialog.ChangeCategory
+
+        viewModel.events.test {
+            viewModel.moveSelectedToCategories(dialog.rows.map { it.copy(state = ToggleableState.On) })
+            advanceUntilIdle()
+
+            awaitItem() shouldBe LibraryViewModel.Event.Snackbar(R.string.manga_edit_failed)
+            expectNoEvents()
+        }
+
         listOf(1L, 2L, 3L).forEach { coVerify(exactly = 1) { setMangaCategories.await(it, listOf(5L, 6L)) } }
     }
 

@@ -37,4 +37,16 @@ class ChangeCategoryDialogTest {
                 "Finished" to ToggleableState.Off,
             )
     }
+
+    @Test
+    fun `the answer adds what is on, takes away what is off and leaves the rest, without the system category`() {
+        val answer = listOf(
+            CategoryCheck(reading, ToggleableState.On),
+            CategoryCheck(finished, ToggleableState.Off),
+            CategoryCheck(weekly, ToggleableState.Indeterminate),
+        )
+
+        answer.applyTo(listOf(Category.UNCATEGORIZED_ID, 2L, 3L, 9L)) shouldContainExactly listOf(3L, 9L, 1L)
+        answer.applyTo(listOf(1L)) shouldContainExactly listOf(1L)
+    }
 }

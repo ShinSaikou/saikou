@@ -33,6 +33,7 @@ import com.shinsaikou.tracking.Tracker
 import com.shinsaikou.tracking.TrackerManager
 import com.shinsaikou.ui.components.CategoryCheck
 import com.shinsaikou.ui.components.DownloadAction
+import com.shinsaikou.ui.components.applyTo
 import com.shinsaikou.ui.components.categoryChecks
 import com.shinsaikou.ui.longPressSelection
 import com.shinsaikou.ui.util.withCurrent
@@ -730,20 +731,15 @@ class LibraryViewModel(
             return
         }
         val membership = state.value.categoriesByManga
-        val add = rows.filter { it.state == ToggleableState.On }.map { it.id }
-        val remove = rows.filter { it.state == ToggleableState.Off }.mapTo(mutableSetOf()) { it.id }
         viewModelScope.launch {
-            withContext(dispatchers.io) {
-                ids.forEach { mangaId ->
-                    // The feed reports the system category for an entry that is in none, and that
-                    // is a reading of an empty list rather than a row worth writing back.
-                    val current = membership[mangaId].orEmpty()
-                        .filterNot { it == Category.UNCATEGORIZED_ID }
-                    val categories = (current - remove + add).distinct()
-                    withMembers(listOf(mangaId)).forEach { setMangaCategories.await(it, categories) }
-                }
+            val saved = withContext(dispatchers.io) {
+                ids.flatMap { mangaId ->
+                    val categories = rows.applyTo(membership[mangaId].orEmpty())
+                    withMembers(listOf(mangaId)).map { setMangaCategories.await(it, categories) }
+                }.all { it }
             }
             mutableState.update { it.copy(selection = emptySet(), dialog = null) }
+            if (!saved) eventChannel.send(Event.Snackbar(R.string.manga_edit_failed))
         }
     }
 

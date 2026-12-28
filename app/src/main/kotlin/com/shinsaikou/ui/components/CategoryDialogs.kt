@@ -95,6 +95,18 @@ fun categoryChecks(
 }
 
 /**
+ * An entry's categories, [current], once the picker's answer is applied: a row that is on adds its
+ * category, one that is off takes it away, and an indeterminate row or a category with no row here
+ * leaves the entry as it was. The system category is dropped, because it only says that an entry is
+ * in no other.
+ */
+fun List<CategoryCheck>.applyTo(current: List<Long>): List<Long> {
+    val add = filter { it.state == ToggleableState.On }.map { it.id }
+    val remove = filter { it.state == ToggleableState.Off }.mapTo(mutableSetOf()) { it.id }
+    return (current.filterNot { it == Category.UNCATEGORIZED_ID } - remove + add).distinct()
+}
+
+/**
  * The category picker. A tap cycles a row forward only: off becomes on, on becomes off, and a
  * partially applied category becomes fully applied before it can be cleared. Going straight from
  * indeterminate to off would silently remove a category from entries the owner never looked at.

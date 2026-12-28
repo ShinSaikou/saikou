@@ -121,7 +121,12 @@
     <string name="library_reorder_handle">Drag to reorder</string>
 
     <!-- Updates -->
-    <!-- The entry's update interval button, and the dialog it opens. -->
+    <!--
+      The entry's update interval button, and the dialog it opens. The captions are the short text
+      under its hourglass; a screen reader reads the label instead.
+    -->
+    <string name="update_interval_caption_skipped">Skipped</string>
+    <string name="update_interval_caption_every_update">Every update</string>
     <string name="update_interval_title">Update interval</string>
     <string name="update_interval_label_fetch_once">Not checked by updates</string>
     <string name="update_interval_label_completed">Skipped, completed</string>
@@ -159,6 +164,7 @@
     <string name="update_interval_next_check">Next check: %1$s</string>
     <string name="update_interval_next_release">Next release: %1$s</string>
     <string name="update_interval_automatic_off">Automatic updates are off, so this entry is checked when you update the library.</string>
+    <string name="update_interval_not_in_library">Library updates check this entry once it is in your library.</string>
     <string name="update_interval_refresh_note">Refreshing this entry always checks it.</string>
     <string name="update_interval_choice_heading">Check every</string>
     <string name="update_interval_choice_automatic">Automatic</string>
@@ -598,6 +604,8 @@
       English. The date texts end on the tracker's name, the delete title and box take it too.
     -->
     <string name="manga_tracking">Tracking</string>
+    <!-- Under the globe on an entry's screen, beside Tracking. -->
+    <string name="manga_web_view">WebView</string>
     <plurals name="num_trackers">
         <item quantity="one">%d tracker</item>
         <item quantity="other">%d trackers</item>
@@ -1074,6 +1082,7 @@
 
     <!-- Category picker and the duplicate check, shown when an entry is added -->
     <string name="manga_categories_title">Set categories</string>
+    <string name="action_edit_categories">Edit categories</string>
     <string name="manga_categories_none">No categories yet. Create one under More, then Categories.</string>
     <string name="manga_duplicate_title">Already in your library</string>
     <string name="manga_duplicate_message_format">%1$s is already in your library from another source. Add this one as well?</string>

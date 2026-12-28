@@ -1,6 +1,7 @@
 package com.shinsaikou.ui.manga
 
 import com.shinsaikou.domain.preferences.LibraryUpdateRestrictions
+import com.shinsaikou.i18n.R
 import com.shinsaikou.source.model.MangaStatus
 import com.shinsaikou.source.model.UpdateStrategy
 import io.kotest.matchers.shouldBe
@@ -239,6 +240,16 @@ class UpdateCadenceTest {
     fun `a positive interval under the release rule gives Estimated`() {
         cadence(manga(fetchInterval = 7), restrictions = setOf(LibraryUpdateRestrictions.MANGA_OUTSIDE_RELEASE_PERIOD)) shouldBe
             UpdateCadence.Estimated(7, nextDay)
+    }
+
+    @Test
+    fun `outside the library a prediction and a missing one both say updates only check library entries`() {
+        val predicted = UpdateCadence.Predicted(7, nextDay)
+
+        updateCadenceNote(predicted, inLibrary = false) shouldBe R.string.update_interval_not_in_library
+        updateCadenceNote(UpdateCadence.NoPrediction, inLibrary = false) shouldBe R.string.update_interval_not_in_library
+        updateCadenceNote(predicted, inLibrary = true) shouldBe R.string.update_interval_automatic_off
+        updateCadenceNote(UpdateCadence.NoPrediction, inLibrary = true) shouldBe null
     }
 
     @Test

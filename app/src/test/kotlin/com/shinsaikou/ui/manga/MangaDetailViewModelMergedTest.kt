@@ -1,5 +1,6 @@
 package com.shinsaikou.ui.manga
 
+import androidx.compose.ui.state.ToggleableState
 import app.cash.turbine.test
 import com.shinsaikou.core.common.preferences.BasePreferences
 import com.shinsaikou.domain.chapter.interactor.GetAvailableScanlators
@@ -72,6 +73,7 @@ import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.SetMangaCategories
+import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.chapter.interactor.SetMangaDefaultChapterFlags
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.history.interactor.GetNextChapters
@@ -135,6 +137,7 @@ class MangaDetailViewModelMergedTest {
     private val trackProgress = mockk<TrackProgress>(relaxed = true)
     private val autoDownload = mockk<AutoDownload>(relaxed = true)
     private val getCategories = mockk<GetCategories> { coEvery { await(B) } returns emptyList() }
+    private val setMangaCategories = mockk<SetMangaCategories> { coEvery { await(any(), any()) } returns true }
     private val trackRepository = mockk<TrackRepository> {
         every { getTracksByMangaIdAsFlow(any()) } returns flowOf(emptyList<Track>())
     }
@@ -235,7 +238,7 @@ class MangaDetailViewModelMergedTest {
         setScanlatorPriority = setScanlatorPriority,
         getNextChapters = getNextChapters,
         getCategories = getCategories,
-        setMangaCategories = mockk<SetMangaCategories>(relaxed = true),
+        setMangaCategories = setMangaCategories,
         getDuplicateLibraryManga = mockk<GetDuplicateLibraryManga>(),
         libraryPreferences = libraryPreferences,
         readerPreferences = ReaderPreferences(InMemoryPreferenceStore()),
@@ -782,6 +785,107 @@ class MangaDetailViewModelMergedTest {
         coVerify(exactly = 1) { setMangaViewerFlags.awaitSetReadingMode(A, ReadingMode.WEBTOON) }
     }
 
+    /**
+     * The picker on the title of A, B and C, all in the library: A in Reading, B in Reading and
+     * Later, C in neither.
+     */
+    private suspend fun kotlinx.coroutines.test.TestScope.categoryPicker(): MangaDetailViewModel {
+        seed()
+        coEvery { getManga.await(any()) } answers { entry(firstArg()) }
+        coEvery { getCategories.await() } returns listOf(READING, LATER, WEEKLY)
+        coEvery { getCategories.await(A) } returns listOf(READING)
+        coEvery { getCategories.await(B) } returns listOf(READING, LATER)
+        coEvery { getCategories.await(C) } returns emptyList()
+        return opened(mangaId = B).also {
+            it.editCategories()
+            advanceUntilIdle()
+        }
+    }
+
+    private fun MangaDetailViewModel.picker() = success().dialog as MangaDetailViewModel.Dialog.ChangeCategory
+
+    @Test
+    fun `the category picker opens on every member, with a category only some are in as mixed`() =
+        runTest(testDispatcher) {
+            val picker = categoryPicker().picker()
+
+            picker.mangaIds shouldBe setOf(A, B, C)
+            picker.adding shouldBe false
+            picker.rows.map { it.id to it.state } shouldContainExactly listOf(
+                READING.id to ToggleableState.Indeterminate,
+                LATER.id to ToggleableState.Indeterminate,
+                WEEKLY.id to ToggleableState.Off,
+            )
+        }
+
+    @Test
+    fun `the answer reaches every member, and each keeps the categories left mixed`() = runTest(testDispatcher) {
+        val viewModel = categoryPicker()
+
+        viewModel.events.test {
+            viewModel.setCategories(
+                viewModel.picker().rows.checking(LATER.id to ToggleableState.Off, WEEKLY.id to ToggleableState.On),
+            )
+            advanceUntilIdle()
+
+            expectNoEvents()
+        }
+
+        coVerify(exactly = 1) { setMangaCategories.await(A, listOf(READING.id, WEEKLY.id)) }
+        coVerify(exactly = 1) { setMangaCategories.await(B, listOf(READING.id, WEEKLY.id)) }
+        coVerify(exactly = 1) { setMangaCategories.await(C, listOf(WEEKLY.id)) }
+        coVerify(exactly = 0) { updateManga.awaitUpdateFavorite(any(), any()) }
+    }
+
+    @Test
+    fun `a member that left the library while the picker was open is neither written nor added back`() =
+        runTest(testDispatcher) {
+            val viewModel = categoryPicker()
+            coEvery { getManga.await(A) } returns entry(A, favorite = false)
+            group.value = null
+            advanceUntilIdle()
+
+            viewModel.setCategories(viewModel.picker().rows.checking(WEEKLY.id to ToggleableState.On))
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { setMangaCategories.await(A, any()) }
+            listOf(B, C).forEach { id -> coVerify(exactly = 1) { setMangaCategories.await(id, any()) } }
+            coVerify(exactly = 0) { updateManga.awaitUpdateFavorite(any(), any()) }
+        }
+
+    @Test
+    fun `an entry merged in while the picker was open is not written`() = runTest(testDispatcher) {
+        val viewModel = categoryPicker()
+        val joined = 4L
+        rows[joined] = MutableStateFlow(entry(joined) to listOf(chapter(400, joined, 5.0)))
+        group.value = groupOf(A, A, B, C, joined)
+        advanceUntilIdle()
+        viewModel.success().merged.shouldNotBeNull().owners.keys shouldBe setOf(A, B, C, joined)
+
+        viewModel.setCategories(viewModel.picker().rows.checking(WEEKLY.id to ToggleableState.On))
+        advanceUntilIdle()
+
+        listOf(A, B, C).forEach { id -> coVerify(exactly = 1) { setMangaCategories.await(id, any()) } }
+        coVerify(exactly = 0) { setMangaCategories.await(joined, any()) }
+    }
+
+    @Test
+    fun `a member whose categories were not written is said so, and the others are still written`() =
+        runTest(testDispatcher) {
+            val viewModel = categoryPicker()
+            coEvery { setMangaCategories.await(A, any()) } returns false
+
+            viewModel.events.test {
+                viewModel.setCategories(viewModel.picker().rows.checking(WEEKLY.id to ToggleableState.On))
+                advanceUntilIdle()
+
+                awaitItem() shouldBe MangaDetailViewModel.Event.Snackbar(R.string.manga_edit_failed)
+                expectNoEvents()
+            }
+
+            listOf(A, B, C).forEach { id -> coVerify(exactly = 1) { setMangaCategories.await(id, any()) } }
+        }
+
     @Test
     fun `removing a merged title asks first and then takes every source out of the library`() = runTest(testDispatcher) {
         seed()
@@ -1036,5 +1140,8 @@ class MangaDetailViewModelMergedTest {
         const val A = 1L
         const val B = 2L
         const val C = 3L
+        val READING = Category(id = 5L, name = "Reading", order = 0L, flags = 0L)
+        val LATER = Category(id = 6L, name = "Later", order = 1L, flags = 0L)
+        val WEEKLY = Category(id = 7L, name = "Weekly", order = 2L, flags = 0L)
     }
 }

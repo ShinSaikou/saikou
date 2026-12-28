@@ -1591,8 +1591,8 @@ class GateRowsTest {
                 compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() &&
                     runBlocking(Dispatchers.IO) { graph.mangaRepository.getMangaById(target.id).favorite }
             }
-            val remove = hasText(context.getString(R.string.action_remove_from_library)) and hasClickAction()
-            compose.waitUntil(timeoutMillis = MIGRATE_UI_TIMEOUT_MILLIS) { compose.onAllNodes(remove).fetchSemanticsNodes().isNotEmpty() }
+            val inLibrary = hasText(context.getString(R.string.in_library)) and hasClickAction()
+            compose.waitUntil(timeoutMillis = MIGRATE_UI_TIMEOUT_MILLIS) { compose.onAllNodes(inLibrary).fetchSemanticsNodes().isNotEmpty() }
             migrateScreen("$screens-4-done")
         } finally {
             launched?.let { intent -> scenario.onActivity { it.intent = intent } }
@@ -1950,8 +1950,8 @@ class GateRowsTest {
             compose.waitUntil(MIGRATE_RUN_TIMEOUT_MILLIS) {
                 runBlocking(Dispatchers.IO) { target != null && graph.mangaRepository.getMangaById(target.id).favorite }
             }
-            val remove = hasText(context.getString(R.string.action_remove_from_library)) and hasClickAction()
-            awaitNode(remove)
+            val inLibrary = hasText(context.getString(R.string.in_library)) and hasClickAction()
+            awaitNode(inLibrary)
             batchScreen("7-single-target-screen")
             pressBack(it)
             awaitNode(hasText(context.getString(R.string.action_add_to_library)) and hasClickAction())

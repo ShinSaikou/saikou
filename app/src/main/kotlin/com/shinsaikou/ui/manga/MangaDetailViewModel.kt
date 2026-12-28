@@ -57,8 +57,11 @@ import com.shinsaikou.ui.chapter.ChapterDownload
 import com.shinsaikou.ui.chapter.ChapterDownloadAction
 import com.shinsaikou.ui.chapter.chapterDownloadOf
 import com.shinsaikou.ui.chapter.startDownloadNow
+import com.shinsaikou.ui.components.CategoryCheck
 import com.shinsaikou.ui.components.DownloadAction
 import com.shinsaikou.ui.components.DuplicateEntry
+import com.shinsaikou.ui.components.applyTo
+import com.shinsaikou.ui.components.categoryChecks
 import com.shinsaikou.ui.longPressSelection
 import com.shinsaikou.ui.util.withCurrent
 import dev.zacsweers.metro.AppScope
@@ -272,7 +275,14 @@ class MangaDetailViewModel(
 
             /** What the entry's update interval button and dialog say. */
             val updateCadence: UpdateCadence
-                get() = updateCadenceOf(manga, updateRestrictions, automaticUpdates, chapterTotal, chapterRead)
+                get() = updateCadenceOf(
+                    manga = manga,
+                    restrictions = updateRestrictions,
+                    // Library updates never check an entry outside it, so only the prediction is left.
+                    automaticUpdates = automaticUpdates && manga.favorite,
+                    chapterTotal = chapterTotal,
+                    chapterRead = chapterRead,
+                )
 
             /**
              * The interval is one more thing to set only where a check depends on it. The switch
@@ -280,7 +290,8 @@ class MangaDetailViewModel(
              * hold a chosen interval; the choice stays for it, or Automatic could not be reached.
              */
             val offersIntervalChoice: Boolean
-                get() = (customUpdateInterval || manga.fetchInterval < 0) &&
+                get() = manga.favorite &&
+                    (customUpdateInterval || manga.fetchInterval < 0) &&
                     LibraryUpdateRestrictions.MANGA_OUTSIDE_RELEASE_PERIOD in updateRestrictions &&
                     updateCadence != UpdateCadence.FetchOnce
             /**
@@ -434,7 +445,17 @@ class MangaDetailViewModel(
          * entry already in the library, [target] the one on this screen.
          */
         data class Migrate(val current: Manga, val target: Manga) : Dialog
-        data class ChangeCategory(val categories: List<Category>, val selected: Set<Long>) : Dialog
+
+        /**
+         * The category picker as it opened: [rows] over the entries [mangaIds], a merged title's
+         * members among them, and whether its answer adds them to the library ([adding]) or only
+         * edits their categories.
+         */
+        data class ChangeCategory(
+            val rows: List<CategoryCheck>,
+            val mangaIds: Set<Long>,
+            val adding: Boolean,
+        ) : Dialog
         data object ChapterSettings : Dialog
         data object ScanlatorFilter : Dialog
         data object ReadingMode : Dialog
@@ -1205,30 +1226,66 @@ class MangaDetailViewModel(
         val categories = withContext(dispatchers.io) { getCategories.await() }
         val choosable = categories.filterNot { it.isSystemCategory }
         if (default < 0 && choosable.isNotEmpty()) {
-            val selected = withContext(dispatchers.io) { getCategories.await(manga.id) }.mapTo(mutableSetOf()) { it.id }
-            showDialog(Dialog.ChangeCategory(choosable, selected))
+            askCategories(setOf(manga.id), choosable, adding = true)
             return
         }
-        updateManga.awaitUpdateFavorite(manga.id, true)
-        if (default >= 0 && categories.any { it.id == default }) {
-            setMangaCategories.await(manga.id, listOf(default))
-        }
-        eventChannel.send(Event.Snackbar(R.string.manga_added_to_library))
+        val applyDefault = default >= 0 && categories.any { it.id == default }
+        val saved = updateManga.awaitUpdateFavorite(manga.id, true) &&
+            (!applyDefault || setMangaCategories.await(manga.id, listOf(default)))
+        eventChannel.send(Event.Snackbar(if (saved) R.string.manga_added_to_library else R.string.manga_edit_failed))
     }
 
     /**
-     * Confirms the category picker. The favorite flag is only written while the entry is not
-     * already one, because `awaitUpdateFavorite(id, true)` resets `dateAdded` to now and a later
-     * category edit has no business moving an entry to the top of a date sorted library.
+     * The heart's hold and the overflow's Edit categories: the picker on the categories the entry
+     * is in. With no category made yet the picker says where to make one, as the library's does.
      */
-    fun setCategories(categoryIds: List<Long>) {
-        val manga = (state.value as? State.Success)?.manga ?: return
-        dismissDialog()
+    fun editCategories() {
+        val current = (state.value as? State.Success)?.takeIf { it.manga.favorite } ?: return
+        val ids = current.merged?.owners?.keys ?: setOf(current.manga.id)
         viewModelScope.launch {
-            val adding = !manga.favorite
-            if (adding) updateManga.awaitUpdateFavorite(manga.id, true)
-            setMangaCategories.await(manga.id, categoryIds)
-            if (adding) eventChannel.send(Event.Snackbar(R.string.manga_added_to_library))
+            val categories = withContext(dispatchers.io) { getCategories.await() }
+            askCategories(ids, categories.filterNot { it.isSystemCategory }, adding = false)
+        }
+    }
+
+    /** A category only some of a merged title's members are in starts indeterminate, as in the library's picker. */
+    private suspend fun askCategories(mangaIds: Set<Long>, choosable: List<Category>, adding: Boolean) {
+        val counts = withContext(dispatchers.io) { mangaIds.flatMap { getCategories.await(it) } }
+            .groupingBy { it.id }
+            .eachCount()
+        showDialog(Dialog.ChangeCategory(categoryChecks(choosable, counts, mangaIds.size), mangaIds, adding))
+    }
+
+    /**
+     * Confirms the category picker, for the entries it was opened on and no others, whatever joined
+     * or left a merged title meanwhile. Only the rows the owner changed are applied, to each entry's
+     * categories as they are now, so an entry keeps what the picker did not show or showed as mixed.
+     *
+     * An edit skips an entry that left the library while the picker was open. The favorite flag is
+     * only written by an add, and only while the entry is not already one, because
+     * `awaitUpdateFavorite(id, true)` resets `dateAdded` to now.
+     */
+    fun setCategories(rows: List<CategoryCheck>) {
+        val dialog = (state.value as? State.Success)?.dialog as? Dialog.ChangeCategory ?: return
+        dismissDialog()
+        val changed = rows.filterNot { it in dialog.rows }
+        viewModelScope.launch {
+            var added = false
+            var failed = false
+            withContext(dispatchers.io) {
+                dialog.mangaIds.forEach { id ->
+                    val inLibrary = getManga.await(id)?.favorite == true
+                    if (!inLibrary && !dialog.adding) return@forEach
+                    val saved = (inLibrary || updateManga.awaitUpdateFavorite(id, true)) &&
+                        setMangaCategories.await(id, changed.applyTo(getCategories.await(id).map { it.id }))
+                    if (!saved) failed = true
+                    if (!inLibrary) added = true
+                }
+            }
+            when {
+                failed -> eventChannel.send(Event.Snackbar(R.string.manga_edit_failed))
+                added -> eventChannel.send(Event.Snackbar(R.string.manga_added_to_library))
+            }
         }
     }
 
